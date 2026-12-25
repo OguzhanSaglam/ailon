@@ -11,7 +11,7 @@
   {
    "id": 1,
    "type": "timeseries",
-   "title": "İş hızı",
+   "title": "Job rate",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -39,7 +39,7 @@
   {
    "id": 2,
    "type": "timeseries",
-   "title": "İş süresi p95",
+   "title": "Job duration p95",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -123,7 +123,7 @@
   {
    "id": 5,
    "type": "timeseries",
-   "title": "API hataları",
+   "title": "API errors",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"
@@ -151,7 +151,7 @@
   {
    "id": 6,
    "type": "timeseries",
-   "title": "Çalışan iş",
+   "title": "Running jobs",
    "datasource": {
     "type": "prometheus",
     "uid": "prom"

@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,6 +14,7 @@ class Settings(BaseSettings):
     env: str = "development"  # development | production
     demo_mode: bool = False  # örnek sunucu/müşteri/sipariş tool'ları; production'da açılamaz
     log_level: str = "info"
+    default_language: Literal["en", "tr"] = "en"  # dil belirtmeyen istekler ve dil ayarı olmayan kurumlar
 
     database_url: str = "postgresql://ailon_app:ailon_app_dev@localhost:5432/ailon"
     admin_database_url: str = "postgresql://ailon:ailon_dev_password@localhost:5432/ailon"
@@ -71,11 +73,11 @@ class Settings(BaseSettings):
     def check(self) -> None:
         if self.is_production:
             if self.demo_mode:
-                raise RuntimeError("DEMO_MODE production'da açılamaz")
+                raise RuntimeError("DEMO_MODE cannot be enabled in production")
             for name in ("jwt_secret", "master_key"):
                 value = getattr(self, name)
                 if value == DEV_SECRET or len(value) < 32:
-                    raise RuntimeError(f"{name.upper()} production'da en az 32 karakterlik özel bir değer olmalı")
+                    raise RuntimeError(f"{name.upper()} must be a unique value of at least 32 characters in production")
 
 
 @lru_cache

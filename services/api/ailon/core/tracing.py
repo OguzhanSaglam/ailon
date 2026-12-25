@@ -107,7 +107,7 @@ class Exporter:
             async with httpx.AsyncClient(timeout=5, trust_env=False) as c:
                 (await c.post(f"{settings().otel_exporter_otlp_endpoint.rstrip('/')}/v1/traces", json=body)).raise_for_status()
         except httpx.HTTPError as e:
-            log.warning("OTLP aktarımı başarısız: %s", e)
+            log.warning("OTLP export failed: %s", e)
 
     async def loop(self) -> None:
         while True:

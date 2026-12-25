@@ -13,6 +13,7 @@ from ..core import bus, db
 from ..core.auth import COOKIE, Auth, Principal, authenticate, owned, scope_sql
 from ..core.config import settings
 from ..core.errors import AppError, not_found
+from ..core.i18n import t as _t
 from ..core.tracing import new_trace_id
 from ..runtime.agent import TERMINAL, create_run, on_closed
 from ..runtime.resolve import resolve_version
@@ -43,17 +44,17 @@ async def start_run(p: Principal, agent_id: UUID, body: RunRequest, key: str | N
             return {"run_id": old["id"], "status": old["status"], "trace_id": old["trace_id"], "stream_url": f"/api/v1/runs/{old['id']}/events", "duplicate": True}
         limit = await conn.fetchval("SELECT (definition->'limits'->>'max_concurrent_runs')::int FROM agent_versions WHERE id = $1", a["active_version_id"])
         if limit and await conn.fetchval("SELECT count(*) FROM agent_runs WHERE agent_id = $1 AND status IN ('queued','running')", agent_id) >= limit:
-            raise AppError("QUOTA_EXCEEDED", f"Agent eşzamanlı çalışma sınırında ({limit}).", 429, headers={"Retry-After": "2"})
+            raise AppError("QUOTA_EXCEEDED", _t("The agent has reached its concurrent run limit ({}).", limit), 429, headers={"Retry-After": "2"})
         if body.version:  # Studio testi: yayınlanmamış sürüm de denenebilir
             version = await conn.fetchval("SELECT id FROM agent_versions WHERE agent_id = $1 AND version_number = $2", agent_id, body.version)
             if not version:
-                raise not_found("Sürüm")
+                raise not_found("Version")
         else:
             version = await resolve_version(conn, agent_id, body.environment, str(body.conversation_id or ""))
         if body.conversation_id:
-            c = await owned(conn, p, "conversations", body.conversation_id, "conversations:read", "Konuşma")
+            c = await owned(conn, p, "conversations", body.conversation_id, "conversations:read", "Conversation")
             if c["agent_id"] != agent_id:
-                raise not_found("Konuşma")
+                raise not_found("Conversation")
         trace, meta = new_trace_id(), {k: v for k, v in body.metadata.items() if k not in ("evaluation_id", "case_id", "parent_span", "depth", "message_id")}
         if body.conversation_id:
             meta["message_id"] = str(await conn.fetchval("INSERT INTO messages (conversation_id, direction, sender_type, content, created_at) VALUES ($1,'inbound','user',$2, clock_timestamp()) RETURNING id",
@@ -64,12 +65,12 @@ async def start_run(p: Principal, agent_id: UUID, body: RunRequest, key: str | N
                 rid = await create_run(conn, org_id=p.org_id, project_id=a["project_id"], agent_id=agent_id, version_id=version, content=body.input.content, trace_id=trace,
                                        conversation_id=body.conversation_id, metadata=meta, environment=body.environment, idempotency_key=key, priority=1)
         except asyncpg.UniqueViolationError as e:
-            raise AppError("CONFLICT", "Aynı Idempotency-Key ile eşzamanlı istek var.", 409) from e
+            raise AppError("CONFLICT", _t("Another request with the same Idempotency-Key is in progress."), 409) from e
     await nudge("agent_run")
     return {"run_id": rid, "status": "queued", "trace_id": trace, "stream_url": f"/api/v1/runs/{rid}/events"}
 
 
-@router.post("/agents/{agent_id}/runs", status_code=202, summary="Agent çalıştır; yanıt stream_url üzerinden SSE ile akar")
+@router.post("/agents/{agent_id}/runs", status_code=202, summary="Run an agent; the answer streams over SSE from stream_url")
 async def create(agent_id: UUID, body: RunRequest, p: Principal = Auth, idempotency_key: str | None = Header(default=None, max_length=255)):
     return await start_run(p, agent_id, body, idempotency_key)
 
@@ -103,7 +104,7 @@ def sse(gen):
     return StreamingResponse(body(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
-@router.get("/runs", summary="Run listesi")
+@router.get("/runs", summary="List runs")
 async def runs(p: Principal = Auth, project_id: UUID | None = None, agent_id: UUID | None = None, status: str | None = None, page: Page = 1, page_size: PageSize = 20):
     args: list = []
     where = scope_sql(p, args, project_id, "traces:read", "r.project_id")
@@ -127,7 +128,7 @@ async def get_run(run_id: UUID, p: Principal = Auth):
     return r
 
 
-@router.get("/runs/{run_id}/events", summary="SSE akışı")
+@router.get("/runs/{run_id}/events", summary="SSE stream")
 async def events(run_id: UUID, request: Request, p: Principal = Auth, last_event_id: str | None = Header(default=None)):
     async with p.tx() as conn:
         r = await owned(conn, p, "agent_runs", run_id, "read", "Run")
@@ -141,7 +142,7 @@ async def cancel(run_id: UUID, p: Principal = Auth):
         r = await owned(conn, p, "agent_runs", run_id, "tools:execute", "Run")
         if r["status"] not in TERMINAL:
             await conn.execute("UPDATE agent_runs SET status = 'cancelled', completed_at = NOW() WHERE id = $1", run_id)
-            await conn.execute("UPDATE approvals SET status = 'expired', decided_at = NOW(), decision_comment = 'Çalışma iptal edildi' WHERE agent_run_id = $1 AND status = 'pending'", run_id)
+            await conn.execute("UPDATE approvals SET status = 'expired', decided_at = NOW(), decision_comment = $2 WHERE agent_run_id = $1 AND status = 'pending'", run_id, _t("Run cancelled"))
             await conn.execute("INSERT INTO run_events (run_id, project_id, type, data) VALUES ($1,$2,'run.cancelled','{}')", run_id, r["project_id"])
             await on_closed(conn, p.org_id, r["project_id"], r)
             await p.audit(conn, "run.cancelled", "agent_run", run_id, r["project_id"])
@@ -195,7 +196,7 @@ async def ws(sock: WebSocket):
                 elif m.get("type") == "cancel":
                     await cancel(UUID(m["run_id"]), p)
                 else:
-                    await sock.send_json({"event": "error", "code": "VALIDATION_ERROR", "message": "type run veya cancel olmalı"})
+                    await sock.send_json({"event": "error", "code": "VALIDATION_ERROR", "message": _t("type must be run or cancel")})
             except AppError as e:
                 await sock.send_json({"event": "error", "code": e.code, "message": e.message})
             except (ValidationError, ValueError, KeyError) as e:

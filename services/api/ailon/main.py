@@ -16,9 +16,10 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, Histogram, generate_latest
 from starlette.exceptions import HTTPException
 
-from .core import bus, cache, db
+from .core import bus, cache, db, i18n
 from .core.config import settings
 from .core.errors import AppError
+from .core.i18n import t as _t
 from .core.tracing import exporter
 from .modules import (
     agents,
@@ -36,9 +37,9 @@ from .modules import (
 )
 
 log = logging.getLogger("ailon.api")
-REQS = Counter("ailon_http_requests_total", "HTTP istekleri", ["method", "route", "status"])
-LAT = Histogram("ailon_http_request_seconds", "HTTP süresi", ["route"], buckets=(.01, .025, .05, .1, .2, .3, .5, 1, 2.5, 5))
-QUEUE = Gauge("ailon_queue_jobs", "Kuyruktaki işler", ["kind", "status"])
+REQS = Counter("ailon_http_requests_total", "HTTP requests", ["method", "route", "status"])
+LAT = Histogram("ailon_http_request_seconds", "HTTP request duration", ["route"], buckets=(.01, .025, .05, .1, .2, .3, .5, 1, 2.5, 5))
+QUEUE = Gauge("ailon_queue_jobs", "Jobs in the queue", ["kind", "status"])
 
 
 @asynccontextmanager
@@ -53,7 +54,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="AILON API", version="1.0.0", lifespan=lifespan, openapi_url="/api/v1/openapi.json", docs_url="/api/docs", redoc_url=None,
-              description="Enterprise Agentic AI Operations Platform. Hata biçimi: {error: {code, message, request_id, details}}.")
+              description="Enterprise Agentic AI Operations Platform. Error format: {error: {code, message, request_id, details}}. Messages follow Accept-Language (en, tr).")
 if settings().allowed_origins:
     app.add_middleware(CORSMiddleware, allow_origins=[o.strip() for o in settings().allowed_origins.split(",")], allow_methods=["*"], allow_headers=["*"], allow_credentials=True)
 
@@ -75,7 +76,7 @@ async def on_app_error(request: Request, e: AppError):
 @app.exception_handler(RequestValidationError)
 async def on_validation(request: Request, e: RequestValidationError):
     errs = [{"path": "/".join(str(x) for x in d["loc"][1:]), "message": d["msg"]} for d in e.errors()][:20]
-    return error(request, 400, "VALIDATION_ERROR", f"{errs[0]['path']}: {errs[0]['message']}" if errs else "Geçersiz istek.", {"errors": errs})
+    return error(request, 400, "VALIDATION_ERROR", f"{errs[0]['path']}: {errs[0]['message']}" if errs else _t("The request is not valid."), {"errors": errs})
 
 
 @app.exception_handler(HTTPException)
@@ -85,8 +86,8 @@ async def on_http(request: Request, e: HTTPException):
 
 @app.exception_handler(Exception)
 async def on_crash(request: Request, e: Exception):
-    log.exception("beklenmeyen hata %s", request.url.path)
-    return error(request, 500, "INTERNAL_ERROR", "Beklenmeyen bir hata oluştu.")
+    log.exception("unexpected error %s", request.url.path)
+    return error(request, 500, "INTERNAL_ERROR", _t("An unexpected error occurred."))
 
 
 @app.middleware("http")
@@ -94,6 +95,7 @@ async def gateway(request: Request, call_next):
     """İstek kimliği, rate limit, metrik."""
     rid = request.headers.get("x-request-id", "")
     request.state.request_id = rid if re.fullmatch(r"[\w-]{8,64}", rid) else f"req_{uuid4().hex[:20]}"
+    i18n.use(i18n.from_header(request.headers.get("accept-language")))
     started = time.perf_counter()
     path, limit_headers = request.url.path, {}
     if path.startswith("/api/v1") and "/public/" not in path:
@@ -102,7 +104,7 @@ async def gateway(request: Request, call_next):
         ok, left, reset = await cache.rate_limit(f"api:{hash_key(cred)}", limit)
         limit_headers = {"X-RateLimit-Limit": str(limit), "X-RateLimit-Remaining": str(left), "X-RateLimit-Reset": str(reset)}
         if not ok:
-            return error(request, 429, "RATE_LIMIT_EXCEEDED", "İstek sınırı aşıldı.", headers={**limit_headers, "Retry-After": str(reset)})
+            return error(request, 429, "RATE_LIMIT_EXCEEDED", _t("Request limit exceeded."), headers={**limit_headers, "Retry-After": str(reset)})
     try:
         response = await call_next(request)
     except Exception as e:
@@ -137,7 +139,7 @@ async def readyz():
         async with db.system() as conn:
             await conn.fetchval("SELECT 1")
     except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError, TimeoutError):
-        return Response(json.dumps({"status": "veritabanı erişilemiyor"}), 503, media_type="application/json")
+        return Response(json.dumps({"status": _t("database unavailable")}), 503, media_type="application/json")
     return {"status": "ready", "nats": bool(await bus.client()) if settings().nats_url else None}
 
 

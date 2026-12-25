@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 
 from ..core import db
 from ..core.config import settings
+from ..core.i18n import t as _t
 from .retrieval import search_knowledge
 
 
@@ -48,7 +49,7 @@ async def search_kb(ctx: ToolContext, query: str, limit: int = 4) -> dict:
 @handler("request_human_handoff")
 async def handoff(ctx: ToolContext, reason: str) -> dict:
     if not ctx.conversation_id:
-        raise ToolFailure("Bu çalışma bir konuşmaya bağlı değil.")
+        raise ToolFailure(_t("This run is not part of a conversation."))
     async with db.tenant(ctx.org_id, ctx.project_id) as conn:
         await conn.execute("UPDATE conversations SET status = 'waiting_human', metadata = metadata || $2 WHERE id = $1",
                            ctx.conversation_id, {"handoff_reason": reason[:500]})
@@ -57,15 +58,15 @@ async def handoff(ctx: ToolContext, reason: str) -> dict:
 
 @handler("delegate_to_agent")
 async def delegate(ctx: ToolContext, agent: str, task: str) -> dict:
-    raise ToolFailure("delegate_to_agent yalnızca agent runtime içinde çalışır.")
+    raise ToolFailure(_t("delegate_to_agent only works inside the agent runtime."))
 
 
 # Yeni her projeye eklenen çekirdek tool'lar
 CORE_TOOLS = [
-    {"name": "search_knowledge_base", "description": "Kurumsal bilgi tabanında arama yapar ve ilgili doküman bölümlerini döndürür.", "tool_type": "function", "permissions": ["knowledge:read"],
+    {"name": "search_knowledge_base", "description": "Searches the organization's knowledge base and returns the relevant document sections.", "tool_type": "function", "permissions": ["knowledge:read"],
      "input_schema": {"type": "object", "properties": {"query": {"type": "string", "minLength": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 10}}, "required": ["query"], "additionalProperties": False},
      "execution": {"timeout_seconds": 10, "retry_count": 1, "rate_limit_per_minute": 300, "network_egress_allowed": False, "idempotent": True}},
-    {"name": "request_human_handoff", "description": "Konuşmayı bir insan temsilciye devreder. Kullanıcı isterse veya sorun çözülemiyorsa kullan.", "tool_type": "function", "permissions": [],
+    {"name": "request_human_handoff", "description": "Hands the conversation over to a human agent. Use it when the user asks or the problem cannot be solved.", "tool_type": "function", "permissions": [],
      "input_schema": {"type": "object", "properties": {"reason": {"type": "string"}}, "required": ["reason"], "additionalProperties": False},
      "execution": {"timeout_seconds": 5, "retry_count": 1, "network_egress_allowed": False, "idempotent": True}},
 ]

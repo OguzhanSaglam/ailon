@@ -9,9 +9,10 @@ from ..core import db, schemas
 from ..core.audit import enqueue
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import AppError, conflict, invalid, not_found
+from ..core.i18n import t as _t
 from ..runtime.tools import nudge
 from .common import Body, Page, PageSize
-from .templates import TEMPLATES
+from .templates import TEMPLATES, localized
 
 router = APIRouter()
 A, D = ["Agents"], ["Deployments"]
@@ -108,14 +109,14 @@ async def check_refs(conn, project_id: UUID, d: dict) -> None:
     m = d["model"]
     for pid in {m["provider_id"], m.get("fallback", {}).get("provider_id", m["provider_id"])}:
         if not await conn.fetchval("SELECT 1 FROM model_providers WHERE id = $1 AND project_id = $2", UUID(str(pid)), project_id):
-            raise invalid("Model sağlayıcı bu projede bulunamadı.", provider_id=str(pid))
+            raise invalid(_t("The model provider was not found in this project."), provider_id=str(pid))
     names = d.get("tools", [])
     have = {r["name"] for r in await conn.fetch("SELECT name FROM tools WHERE project_id = $1 AND name = ANY($2::text[])", project_id, names)}
     if missing := [n for n in names if n not in have]:
-        raise invalid(f"Tool bulunamadı: {', '.join(missing)}", tools=missing)
+        raise invalid(_t("Tool not found: {}", ', '.join(missing)), tools=missing)
     kbs = [UUID(str(k)) for k in d.get("knowledge_bases", [])]
     if await conn.fetchval("SELECT count(*) FROM knowledge_bases WHERE project_id = $1 AND id = ANY($2::uuid[])", project_id, kbs) != len(set(kbs)):
-        raise invalid("Bilgi tabanı bu projede bulunamadı.")
+        raise invalid(_t("The knowledge base was not found in this project."))
 
 
 async def add_version(conn, p: Principal, agent: dict, d: dict) -> tuple[dict, bool]:
@@ -156,24 +157,24 @@ async def create(conn, p: Principal, project_id: UUID, d: dict) -> dict:
 
 @router.get("/agent-templates", tags=A)
 async def templates(_: Principal = Auth):
-    return {"items": [{"id": k, **v} for k, v in TEMPLATES.items()]}
+    return {"items": [{"id": k, **v} for k, v in localized().items()]}
 
 
-@router.post("/projects/{project_id}/agents", status_code=201, tags=A, summary="Agent oluştur")
+@router.post("/projects/{project_id}/agents", status_code=201, tags=A, summary="Create an agent")
 async def create_agent(project_id: UUID, body: AgentCreate, p: Principal = Auth):
     async with p.tx(project_id) as conn:
         await project_of(conn, p, project_id, "agents:write")
         base: dict = {}
         if body.template_id:
             if body.template_id not in TEMPLATES:
-                raise not_found("Şablon")
-            t = TEMPLATES[body.template_id]
+                raise not_found("Template")
+            t = localized()[body.template_id]
             have = {r["name"] for r in await conn.fetch("SELECT name FROM tools WHERE project_id = $1", project_id)}
             base = {**t["definition"], "tools": [x for x in t["definition"]["tools"] if x in have]}
         d = merge(base, body)
-        for need, label in (("name", "Ad"), ("instructions", "Talimat"), ("model", "Model")):
+        for need, label in (("name", "Name"), ("instructions", "Instructions"), ("model", "Model")):
             if not d.get(need):
-                raise invalid(f"{label} gerekli.", field=need)
+                raise invalid(_t("{} is required.", _t(label)), field=need)
         return await create(conn, p, project_id, d)
 
 
@@ -210,12 +211,12 @@ async def get_agent(agent_id: UUID, p: Principal = Auth):
     return out
 
 
-@router.patch("/agents/{agent_id}", tags=A, summary="Agent güncelle: yeni sürüm oluşturur")
+@router.patch("/agents/{agent_id}", tags=A, summary="Update an agent; creates a new version")
 async def patch_agent(agent_id: UUID, body: AgentFields, p: Principal = Auth):
     async with p.tx() as conn:
         a = await owned(conn, p, "agents", agent_id, "agents:write", "Agent", "AGENT_NOT_FOUND")
         if a["status"] == "archived":
-            raise conflict("Arşivlenmiş agent değiştirilemez.")
+            raise conflict(_t("An archived agent cannot be changed."))
         cur = await view(conn, agent_id)
         v, created = await add_version(conn, p, a, merge(cur["definition"], body))
         return {**await view(conn, agent_id), "version_created": created, "saved_version": v["version_number"]}
@@ -246,12 +247,12 @@ async def archive_agent(agent_id: UUID, p: Principal = Auth):
         await p.audit(conn, "agent.archived", "agent", agent_id, a["project_id"])
 
 
-@router.post("/agents/{agent_id}/status", tags=A, summary="Yayındaki agent'ı duraklat veya sürdür")
+@router.post("/agents/{agent_id}/status", tags=A, summary="Pause or resume a published agent")
 async def set_status(agent_id: UUID, body: StatusBody, p: Principal = Auth):
     async with p.tx() as conn:
         a = await owned(conn, p, "agents", agent_id, "agents:deploy", "Agent", "AGENT_NOT_FOUND")
         if body.status == "active" and not a["active_version_id"]:
-            raise AppError("AGENT_NOT_DEPLOYED", "Önce bir sürüm yayınlayın.", 409)
+            raise AppError("AGENT_NOT_DEPLOYED", _t("Publish a version first."), 409)
         await conn.execute("UPDATE agents SET status = $2 WHERE id = $1", agent_id, body.status)
         await p.audit(conn, f"agent.{'paused' if body.status == 'paused' else 'resumed'}", "agent", agent_id, a["project_id"])
     return {"id": agent_id, "status": body.status}
@@ -262,7 +263,7 @@ async def clone(agent_id: UUID, body: CloneBody | None = None, p: Principal = Au
     async with p.tx() as conn:
         a = await owned(conn, p, "agents", agent_id, "agents:write", "Agent", "AGENT_NOT_FOUND")
         d = {**(await view(conn, agent_id))["definition"]}
-        d["name"] = (body.name if body and body.name else f"{d['name']} (kopya)")[:255]
+        d["name"] = (body.name if body and body.name else _t("{} (copy)", d['name']))[:255]
         return await create(conn, p, a["project_id"], d)
 
 
@@ -272,7 +273,7 @@ async def export(agent_id: UUID, version: int | None = None, p: Principal = Auth
         await owned(conn, p, "agents", agent_id, "read", "Agent", "AGENT_NOT_FOUND")
         v = await conn.fetchrow("SELECT definition, checksum, version_number FROM agent_versions WHERE agent_id = $1 AND ($2::int IS NULL OR version_number = $2) ORDER BY version_number DESC LIMIT 1", agent_id, version)
         if not v:
-            raise not_found("Sürüm")
+            raise not_found("Version")
         kbs = {str(r["id"]): r["name"] for r in await conn.fetch("SELECT id, name FROM knowledge_bases WHERE id = ANY($1::uuid[])", [UUID(k) for k in v["definition"].get("knowledge_bases", [])])}
     return {"kind": "ailon.agent/v1", "version": v["version_number"], "checksum": v["checksum"], "definition": v["definition"], "references": {"knowledge_bases": kbs}}
 
@@ -286,10 +287,10 @@ class ImportBody(Body):
     provider_id: UUID | None = None
 
 
-@router.post("/projects/{project_id}/agents/import", status_code=201, tags=A, summary="Dışa aktarılmış tanımı al; provider ve bilgi tabanı bu projeye eşlenir")
+@router.post("/projects/{project_id}/agents/import", status_code=201, tags=A, summary="Import an exported definition; provider and knowledge bases are mapped to this project")
 async def import_agent(project_id: UUID, body: ImportBody, p: Principal = Auth):
     if body.checksum and schemas.checksum(body.definition) != body.checksum:
-        raise invalid("Checksum eşleşmiyor; dosya değiştirilmiş.")
+        raise invalid(_t("The checksum does not match; the file has been changed."))
     schemas.validate("agent-definition", body.definition)
     async with p.tx(project_id) as conn:
         await project_of(conn, p, project_id, "agents:write")
@@ -298,7 +299,7 @@ async def import_agent(project_id: UUID, body: ImportBody, p: Principal = Auth):
         if not known:
             pid = body.provider_id or await conn.fetchval("SELECT id FROM model_providers WHERE project_id = $1 ORDER BY created_at LIMIT 1", project_id)
             if not pid:
-                raise invalid("Projede model sağlayıcı yok.")
+                raise invalid(_t("This project has no model provider."))
             d["model"]["provider_id"] = str(pid)
             d["model"].pop("fallback", None)
         names = list(body.references.get("knowledge_bases", {}).values())
@@ -315,15 +316,15 @@ async def _deploy(conn, p: Principal, agent: dict, version_id: UUID, env: str, s
     return {"deployment_id": did, "status": "pending", "environment": env}
 
 
-@router.post("/agents/{agent_id}/deployments", status_code=202, tags=D, summary="Agent yayınla (asenkron)")
+@router.post("/agents/{agent_id}/deployments", status_code=202, tags=D, summary="Publish an agent (asynchronous)")
 async def deploy(agent_id: UUID, body: DeploymentCreate, p: Principal = Auth):
     async with p.tx() as conn:
         a = await owned(conn, p, "agents", agent_id, "agents:deploy", "Agent", "AGENT_NOT_FOUND")
         if a["status"] == "archived":
-            raise conflict("Arşivlenmiş agent yayınlanamaz.")
+            raise conflict(_t("An archived agent cannot be published."))
         v = await conn.fetchval("SELECT id FROM agent_versions WHERE agent_id = $1 AND version_number = $2", agent_id, body.version)
         if not v:
-            raise not_found("Sürüm")
+            raise not_found("Version")
         out = await _deploy(conn, p, a, v, body.environment, body.deployment_strategy, body.replicas, {"canary_percent": body.canary_percent} if body.deployment_strategy == "canary" else {})
         await p.audit(conn, "deployment.requested", "deployment", out["deployment_id"], a["project_id"], version=body.version, environment=body.environment)
     await nudge("deployment")
@@ -344,17 +345,17 @@ async def deployment(deployment_id: UUID, p: Principal = Auth):
         return await owned(conn, p, "deployments", deployment_id, "read", "Deployment")
 
 
-@router.post("/deployments/{deployment_id}/rollback", status_code=202, tags=D, summary="Bu deployment'tan önceki sürüme dön")
+@router.post("/deployments/{deployment_id}/rollback", status_code=202, tags=D, summary="Roll back to the version before this deployment")
 async def rollback(deployment_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
         d = await owned(conn, p, "deployments", deployment_id, "agents:deploy", "Deployment")
         if d["status"] != "active":
-            raise conflict("Yalnızca etkin deployment geri alınabilir.")
+            raise conflict(_t("Only an active deployment can be rolled back."))
         prev = await conn.fetchrow("""SELECT agent_version_id FROM deployments WHERE agent_id = $1 AND environment = $2 AND id <> $3 AND status IN ('disabled','active')
                                       AND agent_version_id <> $4 AND deployed_at IS NOT NULL AND deployed_at < $5 ORDER BY deployed_at DESC LIMIT 1""",
                                    d["agent_id"], d["environment"], deployment_id, d["agent_version_id"], d["deployed_at"])
         if not prev:
-            raise conflict("Geri dönülecek önceki sürüm yok.")
+            raise conflict(_t("There is no earlier version to roll back to."))
         a = await owned(conn, p, "agents", d["agent_id"], "agents:deploy", "Agent")
         out = await _deploy(conn, p, a, prev["agent_version_id"], d["environment"], "rolling", d["replicas"], {"rollback_of": str(deployment_id)})
         await p.audit(conn, "deployment.rollback", "deployment", deployment_id, a["project_id"])

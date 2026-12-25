@@ -220,7 +220,7 @@ def test_ac07_rejection_and_changed_parameters(wa):
     r = wa.run(g["id"], CALL)
     wa.c("POST", f"/approvals/{wa.approvals(r['id'])[0]['id']}/decision", json={"decision": "rejected", "comment": "bakım var"})
     done = wa.c.run_done(r["id"], "completed", "failed")
-    assert "reddedildi" in done["output"]["content"] and "bakım var" in done["output"]["content"]
+    assert "rejected" in done["output"]["content"] and "bakım var" in done["output"]["content"]
     # onaydan sonra parametre değişirse onay geçersiz
     r = wa.run(g["id"], CALL)
     sql("UPDATE agent_runs SET state = replace(state::text, 'srv-app-02', 'srv-app-03')::jsonb WHERE id = $1::text::uuid", r["id"])

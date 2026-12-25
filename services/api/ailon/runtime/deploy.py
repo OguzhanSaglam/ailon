@@ -3,6 +3,7 @@ from uuid import UUID
 
 from ..core import db
 from ..core.audit import audit, emit
+from ..core.i18n import t as _t
 from . import models
 
 
@@ -19,7 +20,7 @@ async def _checks(conn, dep: dict, definition: dict) -> list[dict]:
     if need and dep["environment"] == "production" and not dep["runtime_config"].get("rollback_of"):
         rate = await conn.fetchval("SELECT metrics->>'pass_rate' FROM evaluations WHERE agent_version_id = $1 AND status = 'completed' ORDER BY completed_at DESC LIMIT 1", dep["agent_version_id"])
         ok = rate is not None and float(rate) >= float(need)
-        out.append({"check": "evaluation_gate", "ok": ok, "detail": f"gereken {float(need):.0%}, " + (f"ölçülen {float(rate):.0%}" if rate is not None else "bu sürüm için koşum yok")})
+        out.append({"check": "evaluation_gate", "ok": ok, "detail": _t("required {:.0%}, ", float(need)) + (_t("measured {:.0%}", float(rate)) if rate is not None else _t("no evaluation for this version"))})
     return out
 
 
@@ -36,7 +37,7 @@ async def run(job: dict) -> None:
     for pid in filter(None, (m["provider_id"], m.get("fallback", {}).get("provider_id"))):
         h = await models.check_health(org, project, UUID(pid))
         ok = ok or h["status"] != "down"
-    checks.append({"check": "model", "ok": ok, "detail": "" if ok else "Model sağlayıcı yanıt vermiyor"})
+    checks.append({"check": "model", "ok": ok, "detail": "" if ok else _t("Model provider is not responding")})
     async with db.tenant(org, project) as conn:
         await conn.execute("SELECT 1 FROM agents WHERE id = $1 FOR UPDATE", dep["agent_id"])
         good = all(c["ok"] for c in checks)

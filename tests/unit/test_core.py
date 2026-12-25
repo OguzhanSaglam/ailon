@@ -25,7 +25,7 @@ def test_expressions():
 
 def test_redaction():
     assert redact("kart 4539 1488 0343 6467 tel +90 532 123 45 67") == "kart [KART] tel [TELEFON]"
-    assert redact({"api_key": "x", "n": 4539148803436467, "t": "sipariş 1234567890123456"}) == {"api_key": "[GİZLİ]", "n": 4539148803436467, "t": "sipariş 1234567890123456"}
+    assert redact({"api_key": "x", "n": 4539148803436467, "t": "sipariş 1234567890123456"}) == {"api_key": "[REDACTED]", "n": 4539148803436467, "t": "sipariş 1234567890123456"}
     assert redact("TR330006100519786457841326") == "[IBAN]" and redact("12345678901") == "12345678901"
 
 

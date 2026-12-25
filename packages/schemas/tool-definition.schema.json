@@ -32,7 +32,7 @@
     },
     "input_schema": {
       "type": "object",
-      "description": "JSON Schema. LLM girdisi her çağrıda bununla doğrulanır."
+      "description": "JSON Schema. LLM input is validated against it on every call."
     },
     "output_schema": {
       "type": "object"
@@ -74,7 +74,7 @@
         "idempotent": {
           "type": "boolean",
           "default": false,
-          "description": "true ise yarıda kalan çağrı güvenle tekrarlanabilir."
+          "description": "If true, an interrupted call can safely be repeated."
         }
       }
     },
@@ -84,16 +84,16 @@
     },
     "secret_reference": {
       "type": "string",
-      "description": "Vault referansı; secret değerinin kendisi buraya yazılmaz."
+      "description": "Vault reference; do not put the secret value itself here."
     },
     "impact": {
       "type": "string",
-      "description": "Onay ekranında gösterilen işlem etkisi."
+      "description": "Impact of the action, shown on the approval screen."
     },
     "connection": {
       "type": "object",
       "additionalProperties": false,
-      "description": "tool_type'a göre bağlantı ayarı. function: handler; api: method+url; mcp: url+remote_name.",
+      "description": "Connection settings by tool_type. function: handler; api: method+url; mcp: url+remote_name.",
       "properties": {
         "handler": {
           "type": "string"

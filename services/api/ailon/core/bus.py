@@ -26,7 +26,7 @@ async def client() -> nats.NATS | None:
                 log.debug("nats: %s", e)
             _nc = await nats.connect(settings().nats_url, connect_timeout=2, max_reconnect_attempts=-1, error_cb=quiet)
         except Exception as e:  # NATS düşse de istek akışı sürer
-            log.warning("NATS bağlantısı kurulamadı: %s", e)
+            log.warning("could not connect to NATS: %s", e)
             return None
     return _nc
 
@@ -37,7 +37,7 @@ async def publish(subject: str, payload: dict | None = None) -> None:
         try:
             await nc.publish(subject, json.dumps(payload or {}, default=str, ensure_ascii=False).encode())
         except Exception as e:
-            log.warning("NATS yayını başarısız (%s): %s", subject, e)
+            log.warning("NATS publish failed (%s): %s", subject, e)
 
 
 class Wakeup:

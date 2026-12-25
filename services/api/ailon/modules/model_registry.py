@@ -11,6 +11,7 @@ from pydantic import Field
 from ..core import db
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import conflict, invalid
+from ..core.i18n import t as _t
 from ..core.secretstore import check_reference
 from ..runtime.models import check_health
 from .common import Body
@@ -21,10 +22,10 @@ router = APIRouter(prefix="/models", tags=["Models"])
 def check_endpoint(url: str) -> str:
     u = urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname or u.username:
-        raise invalid("Endpoint http(s)://... biçiminde olmalı; kimlik bilgisi secret_reference ile verilir.")
+        raise invalid(_t("The endpoint must look like http(s)://...; provide credentials through secret_reference."))
     try:
         if ipaddress.ip_address(u.hostname).is_link_local:
-            raise invalid("Link-local adresler kullanılamaz.")
+            raise invalid(_t("Link-local addresses cannot be used."))
     except ValueError:
         pass
     return url
@@ -103,7 +104,7 @@ async def patch_provider(provider_id: UUID, body: ProviderPatch, p: Principal = 
         check_endpoint(v["endpoint"])
     check_reference(v.get("secret_reference"))
     async with p.tx() as conn:
-        r = await owned(conn, p, "model_providers", provider_id, "tools:write", "Model sağlayıcı")
+        r = await owned(conn, p, "model_providers", provider_id, "tools:write", "Model provider")
         if "internal_cost_per_1k" in v:
             v["config"] = {**r["config"], "internal_cost_per_1k": v.pop("internal_cost_per_1k")}
         await db.patch(conn, "model_providers", provider_id, v)
@@ -114,7 +115,7 @@ async def patch_provider(provider_id: UUID, body: ProviderPatch, p: Principal = 
 @router.post("/providers/{provider_id}/models", status_code=201)
 async def add_model(provider_id: UUID, body: ModelEntry, p: Principal = Auth):
     async with p.tx() as conn:
-        await owned(conn, p, "model_providers", provider_id, "tools:write", "Model sağlayıcı")
+        await owned(conn, p, "model_providers", provider_id, "tools:write", "Model provider")
         await _models(conn, provider_id, [body])
     return {"model_name": body.model_name}
 
@@ -122,19 +123,19 @@ async def add_model(provider_id: UUID, body: ModelEntry, p: Principal = Auth):
 @router.delete("/providers/{provider_id}", status_code=204)
 async def delete_provider(provider_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        r = await owned(conn, p, "model_providers", provider_id, "tools:write", "Model sağlayıcı")
+        r = await owned(conn, p, "model_providers", provider_id, "tools:write", "Model provider")
         used = await conn.fetch("SELECT DISTINCT a.name FROM agents a JOIN agent_versions v ON v.id = a.active_version_id WHERE a.project_id = $1 AND a.status <> 'archived' AND v.definition->'model'->>'provider_id' = $2", r["project_id"], str(provider_id))
         if used:
-            raise conflict("Yayındaki agent'lar bu sağlayıcıyı kullanıyor.", agents=[u["name"] for u in used])
+            raise conflict(_t("Published agents are using this provider."), agents=[u["name"] for u in used])
         try:
             await conn.execute("DELETE FROM model_providers WHERE id = $1", provider_id)
         except asyncpg.ForeignKeyViolationError as e:
-            raise conflict("Sağlayıcı kullanımda.") from e
+            raise conflict(_t("This provider is in use.")) from e
         await p.audit(conn, "model_provider.deleted", "model_provider", provider_id, r["project_id"], name=r["name"])
 
 
 @router.get("/providers/{provider_id}/health")
 async def health(provider_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        r = await owned(conn, p, "model_providers", provider_id, "read", "Model sağlayıcı")
+        r = await owned(conn, p, "model_providers", provider_id, "read", "Model provider")
     return await check_health(p.org_id, r["project_id"], provider_id)

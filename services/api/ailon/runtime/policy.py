@@ -4,6 +4,7 @@
 """
 from dataclasses import dataclass, field
 
+from ..core.i18n import t as _t
 from ..core.schemas import validate_input
 
 
@@ -38,13 +39,13 @@ async def evaluate(conn, *, project_id, agent_id, allowlist: list[str], agent_po
     allowed = name in allowlist and tool["status"] == "active"
     if allowed and profile is not None:
         allowed = name in profile["tools"]["allowed"] and name not in profile["tools"].get("denied", [])
-    if not step("allowlist", allowed, "PERMISSION_DENIED", f"'{name}' bu agent için izinli değil."):
+    if not step("allowlist", allowed, "PERMISSION_DENIED", _t("'{}' is not allowed for this agent.", name)):
         return d
 
     # 2) scope: profil yoksa yalnızca okuma scope'ları örtük verilir
     granted = set((profile or {}).get("data_access", {}).get("allowed_scopes", []))
     missing = [s for s in scopes if s not in granted and not (profile is None and s.endswith(":read"))]
-    if not step("scope", not missing, "PERMISSION_DENIED", f"Eksik yetki: {', '.join(missing)}"):
+    if not step("scope", not missing, "PERMISSION_DENIED", _t("Missing permission: {}", ', '.join(missing))):
         return d
 
     # 3) onay gereksinimi (karar en sonda uygulanır; geçersiz girdi için onay istenmez)
@@ -60,16 +61,16 @@ async def evaluate(conn, *, project_id, agent_id, allowlist: list[str], agent_po
     # 5) egress: tool dış ağ istiyorsa policy de izin vermeli (host kontrolü çağrı anında ayrıca yapılır)
     external = bool((profile or {}).get("external_network", False)) and agent_policy.get("external_network", True) if profile is not None \
         else bool(agent_policy.get("external_network", False))
-    if not step("egress", not cfg.get("network_egress_allowed") or external, "PERMISSION_DENIED", "Agent politikası dış ağ erişimine izin vermiyor."):
+    if not step("egress", not cfg.get("network_egress_allowed") or external, "PERMISSION_DENIED", _t("The agent policy does not allow external network access.")):
         return d
 
     # 6) rate limit
     if limit := cfg.get("rate_limit_per_minute"):
         used = await conn.fetchval("SELECT count(*) FROM tool_executions WHERE tool_id = $1 AND created_at > NOW() - interval '1 minute' "
                                    "AND status NOT IN ('denied')", tool["id"])
-        if not step("rate_limit", used < limit, "RATE_LIMIT_EXCEEDED", f"Dakikalık sınır doldu ({limit})."):
+        if not step("rate_limit", used < limit, "RATE_LIMIT_EXCEEDED", _t("The per-minute limit has been reached ({}).", limit)):
             return d
 
     if approval:
-        d.effect, d.code, d.reason = "approval", "APPROVAL_REQUIRED", "İşlem insan onayı gerektiriyor."
+        d.effect, d.code, d.reason = "approval", "APPROVAL_REQUIRED", _t("The action requires human approval.")
     return d

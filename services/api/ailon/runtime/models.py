@@ -12,6 +12,7 @@ import httpx
 from ..core import cache, db, secretstore
 from ..core.config import settings
 from ..core.errors import AppError
+from ..core.i18n import t as _t
 from .text import DIM, hash_embed
 
 log = logging.getLogger("ailon.router")
@@ -65,9 +66,9 @@ async def load_provider(org_id, project_id, provider_id) -> Provider:
     async with db.tenant(org_id, project_id) as conn:
         r = await conn.fetchrow("SELECT * FROM model_providers WHERE id = $1 AND project_id = $2", provider_id, project_id)
         if not r or r["status"] != "active":
-            raise ModelError("Model sağlayıcı bulunamadı veya devre dışı.", False)
+            raise ModelError(_t("The model provider was not found or is disabled."), False)
         if r["config"].get("external") and not (await conn.fetchval("SELECT settings FROM projects WHERE id = $1", project_id)).get("allow_external_models", True):
-            raise ModelError("Proje politikası veriyi dış model sağlayıcıya göndermeye izin vermiyor.", False)
+            raise ModelError(_t("The project policy does not allow sending data to an external model provider."), False)
         key = await secretstore.resolve(conn, org_id, r["secret_reference"])
     return Provider(r["id"], r["name"], r["provider_type"], base_url(r["provider_type"], r["endpoint"]), key, r["config"])
 
@@ -116,12 +117,12 @@ async def _stream(p: Provider, body: dict, on_delta: Callable[[str], Awaitable[N
                             cur["arguments"] += fn.get("arguments") or ""
                         out.finish_reason = ch.get("finish_reason") or out.finish_reason
     except httpx.TimeoutException as e:
-        raise ModelError(f"{p.name} zaman aşımı") from e
+        raise ModelError(_t("{} timed out", p.name)) from e
     except (httpx.HTTPError, json.JSONDecodeError) as e:
-        raise ModelError(f"{p.name} bağlantı hatası: {type(e).__name__}") from e
+        raise ModelError(_t("{} connection error: {}", p.name, type(e).__name__)) from e
     out.tool_calls = [{**c, "id": c["id"] or f"call_{i}"} for i, c in sorted(calls.items())]
     if not out.content and not out.tool_calls:
-        raise ModelError(f"{p.name} boş yanıt döndürdü")
+        raise ModelError(_t("{} returned an empty answer", p.name))
     if not out.output_tokens:
         out.estimated_tokens = True
         out.input_tokens = len(json.dumps(body["messages"], ensure_ascii=False)) // 4
@@ -152,7 +153,7 @@ async def _complete(p: Provider, body: dict, on_delta: Callable[[str], Awaitable
             if "HTTP 400" not in str(e) or not named:
                 raise
             quirks |= named
-    raise ModelError(f"{p.name} istek parametrelerini kabul etmedi", False)
+    raise ModelError(_t("{} rejected the request parameters", p.name), False)
 
 
 async def _cost(org_id, project_id, r: LLMResult, provider: Provider) -> float:
@@ -179,7 +180,7 @@ async def chat(org_id, project_id, model: dict, messages: list[dict], tools: lis
                 await on_delta(text)
         try:
             if await is_open(provider_id):
-                raise ModelError("devre kesici açık", False)
+                raise ModelError(_t("circuit breaker open"), False)
             p = await load_provider(org_id, project_id, provider_id)
             body = {"model": name, "messages": messages, "temperature": model.get("temperature", 0.2),
                     "max_tokens": model.get("max_output_tokens", 2048), "stream": True, "stream_options": {"include_usage": True}}
@@ -194,15 +195,15 @@ async def chat(org_id, project_id, model: dict, messages: list[dict], tools: lis
             r.fallback_from = candidates[0][1] if i else None
             return r
         except (ModelError, TimeoutError, AppError) as e:
-            message = "zaman aşımı" if isinstance(e, TimeoutError) else str(e)
+            message = _t("timed out") if isinstance(e, TimeoutError) else str(e)
             attempts.append({"model": name, "provider_id": str(provider_id), "error": message[:300],
                              "latency_ms": round((time.monotonic() - started) * 1000)})
-            log.warning("model denemesi başarısız: %s: %s", name, message)
+            log.warning("model attempt failed: %s: %s", name, message)
             if isinstance(e, TimeoutError) or getattr(e, "transient", False):
                 await _failed(provider_id)
             if emitted and on_reset:
                 await on_reset()
-    raise AppError("MODEL_UNAVAILABLE", "Model yanıt veremedi: " + "; ".join(f"{a['model']}: {a['error']}" for a in attempts), 503, {"attempts": attempts})
+    raise AppError("MODEL_UNAVAILABLE", _t("The model could not answer: ") + "; ".join(f"{a['model']}: {a['error']}" for a in attempts), 503, {"attempts": attempts})
 
 
 async def check_health(org_id, project_id, provider_id) -> dict:
@@ -237,10 +238,10 @@ async def embed(org_id, project_id, config: dict, texts: list[str]) -> tuple[str
         for i in range(0, len(texts), 64):
             r = await c.post(f"{p.base_url}/embeddings", headers=p.headers, json={"model": model, "input": texts[i:i + 64]})
             if r.status_code != 200:
-                raise ModelError(f"embedding hatası: HTTP {r.status_code}")
+                raise ModelError(_t("embedding error: HTTP {}", r.status_code))
             out += [d["embedding"] for d in sorted(r.json()["data"], key=lambda d: d["index"])]
     if any(len(v) > DIM for v in out):
-        raise ModelError(f"Embedding boyutu {DIM} üzerinde; yeni boyut için migration gerekir.", False)
+        raise ModelError(_t("The embedding is larger than {} dimensions; a new size needs a migration.", DIM), False)
     return model, [v + [0.0] * (DIM - len(v)) for v in out]
 
 

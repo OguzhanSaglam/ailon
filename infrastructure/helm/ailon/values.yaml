@@ -1,17 +1,18 @@
-# PostgreSQL (pgvector), Redis, NATS ve S3 kümede hazır olmalıdır. Production'da CloudNativePG gibi bir operatör önerilir.
+# PostgreSQL (pgvector), Redis, NATS and S3 must already run in the cluster. In production, use an operator such as CloudNativePG.
 global:
-  imageRegistry: ""        # air-gap: registry.kurum.local/
+  imageRegistry: ""        # air-gap: registry.example.local/
   imagePullSecrets: []
-domain: ailon.kurum.com
+domain: ailon.example.com
 
-# Zorunlu anahtarlar: JWT_SECRET, MASTER_KEY, DATABASE_URL (ailon_app rolü), ADMIN_DATABASE_URL (yalnızca migration), REDIS_URL, NATS_URL,
-# S3_ACCESS_KEY, S3_SECRET_KEY. SSO kullanılıyorsa OIDC_CLIENT_SECRET.
+# Required keys: JWT_SECRET, MASTER_KEY, DATABASE_URL (ailon_app role), ADMIN_DATABASE_URL (migration only), REDIS_URL, NATS_URL,
+# S3_ACCESS_KEY, S3_SECRET_KEY. With SSO also OIDC_CLIENT_SECRET.
 existingSecret: ailon-secrets
 
 config:
   S3_ENDPOINT: http://minio.ailon-data:9000
   S3_BUCKET: ailon-files
   INTERNAL_TOOL_HOSTS: ""
+  DEFAULT_LANGUAGE: en     # en | tr
   OIDC_ISSUER: ""
   OTEL_EXPORTER_OTLP_ENDPOINT: ""
   PROMETHEUS_URL: ""
@@ -24,7 +25,7 @@ api:
 workers:
   agent:
     kinds: agent_run,workflow_run,deployment,evaluation
-    scheduler: true        # birden çok kopyada tek lider çalışır
+    scheduler: true        # only one leader runs across replicas
     replicas: 3
     concurrency: 16
     resources: { requests: { cpu: 500m, memory: 512Mi }, limits: { memory: 2Gi } }
@@ -58,7 +59,7 @@ ingress:
 networkPolicy:
   enabled: true
   ingressNamespace: ingress-nginx
-  # Worker ve API'nin çıkabileceği adresler: veri katmanı, model sunucusu, kanallar, tool'lar
+  # Addresses the workers and API may reach: data layer, model server, channels, tools
   egress:
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ailon-data } } }]
     - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ailon-inference } } }]

@@ -12,6 +12,7 @@ import httpx
 
 from .config import settings
 from .errors import AppError
+from .i18n import t as _t
 
 
 def _internal_hosts() -> set[str]:
@@ -22,21 +23,21 @@ async def check(url: str, allow_external: bool) -> tuple[list[str], str]:
     """İzinliyse (kontrol edilmiş adresler, host) döner."""
     u = urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname or u.username:
-        raise AppError("EGRESS_DENIED", "Yalnızca kimlik bilgisi içermeyen http/https adreslerine çıkılabilir.", 403)
+        raise AppError("EGRESS_DENIED", _t("Only http/https addresses without embedded credentials can be reached."), 403)
     host = u.hostname.lower()
     port = u.port or (443 if u.scheme == "https" else 80)
     internal = host in _internal_hosts() or f"{host}:{port}" in _internal_hosts()
     if not internal and not allow_external:
-        raise AppError("EGRESS_DENIED", f"Dış ağ kapalı: {host}", 403, {"host": host})
+        raise AppError("EGRESS_DENIED", _t("External network access is off: {}", host), 403, {"host": host})
     try:
         infos = await asyncio.get_running_loop().getaddrinfo(host, port, type=socket.SOCK_STREAM)
     except socket.gaierror as e:
-        raise AppError("TOOL_EXECUTION_FAILED", f"Host çözümlenemedi: {host}", 502) from e
+        raise AppError("TOOL_EXECUTION_FAILED", _t("Host could not be resolved: {}", host), 502) from e
     ips = [i[4][0] for i in infos]
     if not internal:
         for ip in ips:
             if not ipaddress.ip_address(ip.split("%")[0]).is_global:
-                raise AppError("EGRESS_DENIED", f"{host} kurum içi bir adrese çözümleniyor; izinli host listesinde değil.", 403)
+                raise AppError("EGRESS_DENIED", _t("{} resolves to an internal address and is not on the allowed host list.", host), 403)
     return list(dict.fromkeys(ips)), host
 
 
@@ -65,7 +66,7 @@ async def _send(method: str, url: str, ip: str, host: str, timeout: float, heade
             async for chunk in r.aiter_bytes():
                 body += chunk
                 if len(body) > max_bytes:
-                    raise AppError("TOOL_EXECUTION_FAILED", "Yanıt boyut sınırını aştı.", 502)
+                    raise AppError("TOOL_EXECUTION_FAILED", _t("The response exceeded the size limit."), 502)
         finally:
             await r.aclose()
     return httpx.Response(r.status_code, headers={k: v for k, v in r.headers.items() if k.lower() not in ("content-encoding", "content-length", "transfer-encoding")}, content=body)

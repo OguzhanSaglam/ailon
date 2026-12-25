@@ -32,7 +32,7 @@ async def migrate() -> list[str]:
             checksum = hashlib.sha256(sql.encode()).hexdigest()
             if f.name in done:
                 if done[f.name] != checksum:
-                    raise RuntimeError(f"{f.name} uygulandıktan sonra değiştirilmiş; yeni bir migration ekleyin")
+                    raise RuntimeError(f"{f.name} was changed after it was applied; add a new migration instead")
                 continue
             async with conn.transaction():
                 await conn.execute(sql)
@@ -45,4 +45,4 @@ async def migrate() -> list[str]:
 
 if __name__ == "__main__":
     result = asyncio.run(migrate())
-    print("\n".join(f"uygulandı: {n}" for n in result) or "şema güncel")
+    print("\n".join(f"applied: {n}" for n in result) or "schema is up to date")

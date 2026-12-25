@@ -6,6 +6,7 @@ import boto3
 from botocore.config import Config
 
 from .config import settings
+from .i18n import t as _t
 
 
 def _s3():
@@ -19,7 +20,7 @@ def _path(key: str) -> Path:
     base = Path(settings().storage_path).resolve()
     p = (base / key).resolve()
     if not p.is_relative_to(base):
-        raise ValueError("geçersiz dosya anahtarı")
+        raise ValueError(_t("invalid file key"))
     return p
 
 

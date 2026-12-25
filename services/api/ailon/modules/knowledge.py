@@ -12,6 +12,7 @@ from ..core import db, storage
 from ..core.audit import enqueue
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import AppError, invalid, not_found
+from ..core.i18n import t as _t
 from ..runtime import retrieval
 from ..runtime.documents import MAX_BYTES, SUPPORTED
 from ..runtime.tools import nudge
@@ -55,7 +56,7 @@ async def kbs(p: Principal = Auth, project_id: UUID | None = None):
 @router.post("/knowledge-bases", status_code=201, tags=K)
 async def create_kb(body: KbCreate, p: Principal = Auth):
     if bool(body.embedding_provider_id) != bool(body.embedding_model):
-        raise invalid("Embedding sağlayıcısı ve modeli birlikte verilmeli.")
+        raise invalid(_t("Provide the embedding provider and model together."))
     s: dict = {"chunk_size": body.chunk_size}
     if body.embedding_provider_id:
         s.update(embedding_provider_id=str(body.embedding_provider_id), embedding_model=body.embedding_model)
@@ -69,7 +70,7 @@ async def create_kb(body: KbCreate, p: Principal = Auth):
 @router.delete("/knowledge-bases/{kb_id}", status_code=204, tags=K)
 async def delete_kb(kb_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        k = await owned(conn, p, "knowledge_bases", kb_id, "agents:write", "Bilgi tabanı")
+        k = await owned(conn, p, "knowledge_bases", kb_id, "agents:write", "Knowledge base")
         keys = [r["object_key"] for r in await conn.fetch("SELECT object_key FROM documents WHERE knowledge_base_id = $1", kb_id)]
         await conn.execute("DELETE FROM knowledge_bases WHERE id = $1", kb_id)
         await p.audit(conn, "knowledge_base.deleted", "knowledge_base", kb_id, k["project_id"], name=k["name"])
@@ -79,12 +80,12 @@ async def delete_kb(kb_id: UUID, p: Principal = Auth):
 
 async def _store(p: Principal, kb_id: UUID, filename: str, data: bytes, mime: str | None, metadata: dict) -> dict:
     if "." + filename.rsplit(".", 1)[-1].lower() not in SUPPORTED:
-        raise invalid("Desteklenen türler: " + ", ".join(sorted(SUPPORTED)))
+        raise invalid(_t("Supported types: ") + ", ".join(sorted(SUPPORTED)))
     if not data or len(data) > MAX_BYTES:
-        raise invalid("Dosya boş veya 25 MB sınırını aşıyor.")
+        raise invalid(_t("The file is empty or larger than 25 MB."))
     digest = hashlib.sha256(data).hexdigest()
     async with p.tx() as conn:
-        k = await owned(conn, p, "knowledge_bases", kb_id, "agents:write", "Bilgi tabanı")
+        k = await owned(conn, p, "knowledge_bases", kb_id, "agents:write", "Knowledge base")
         if same := await conn.fetchrow("SELECT id, filename, processing_status FROM documents WHERE knowledge_base_id = $1 AND checksum = $2 AND processing_status <> 'failed'", kb_id, digest):
             return {"document_id": same["id"], "status": same["processing_status"], "duplicate": True}
     doc_id = uuid4()
@@ -98,7 +99,7 @@ async def _store(p: Principal, kb_id: UUID, filename: str, data: bytes, mime: st
     return {"document_id": doc_id, "status": "pending", "duplicate": False}
 
 
-@router.post("/knowledge-bases/{kb_id}/documents", status_code=202, tags=K, summary="Doküman yükle (işleme worker'da)")
+@router.post("/knowledge-bases/{kb_id}/documents", status_code=202, tags=K, summary="Upload a document (processed by a worker)")
 async def upload(kb_id: UUID, file: UploadFile = File(), p: Principal = Auth):
     return await _store(p, kb_id, (file.filename or "dosya").replace("\\", "/").rsplit("/", 1)[-1], await file.read(MAX_BYTES + 1), file.content_type, {})
 
@@ -111,25 +112,25 @@ async def upload_text(kb_id: UUID, body: TextDoc, p: Principal = Auth):
 @router.get("/knowledge-bases/{kb_id}/documents", tags=K)
 async def documents(kb_id: UUID, p: Principal = Auth, page: Page = 1, page_size: PageSize = 50):
     async with p.tx() as conn:
-        await owned(conn, p, "knowledge_bases", kb_id, "read", "Bilgi tabanı")
+        await owned(conn, p, "knowledge_bases", kb_id, "read", "Knowledge base")
         return await db.page(conn, "SELECT d.id, d.filename, d.mime_type, d.size_bytes, d.processing_status, d.error, d.metadata, d.created_at, (SELECT count(*) FROM document_chunks c WHERE c.document_id = d.id) AS chunks FROM documents d WHERE knowledge_base_id = $1", [kb_id], page, page_size, "created_at DESC")
 
 
 @router.delete("/knowledge-bases/{kb_id}/documents/{document_id}", status_code=204, tags=K)
 async def delete_document(kb_id: UUID, document_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        k = await owned(conn, p, "knowledge_bases", kb_id, "agents:write", "Bilgi tabanı")
+        k = await owned(conn, p, "knowledge_bases", kb_id, "agents:write", "Knowledge base")
         key = await conn.fetchval("DELETE FROM documents WHERE id = $1 AND knowledge_base_id = $2 RETURNING object_key", document_id, kb_id)
         if not key:
-            raise not_found("Doküman")
+            raise not_found("Document")
         await p.audit(conn, "document.deleted", "document", document_id, k["project_id"])
     await storage.delete(key)
 
 
-@router.post("/knowledge-bases/{kb_id}/search", tags=K, summary="Retrieval denemesi")
+@router.post("/knowledge-bases/{kb_id}/search", tags=K, summary="Try retrieval")
 async def search(kb_id: UUID, body: SearchBody, p: Principal = Auth):
     async with p.tx() as conn:
-        k = await owned(conn, p, "knowledge_bases", kb_id, "read", "Bilgi tabanı")
+        k = await owned(conn, p, "knowledge_bases", kb_id, "read", "Knowledge base")
     return {"items": await retrieval.search_knowledge(p.org_id, k["project_id"], [kb_id], body.query, body.limit, body.metadata, 0.0)}
 
 
@@ -177,7 +178,7 @@ async def add_memory(body: MemoryCreate, p: Principal = Auth):
     async with p.tx(body.project_id) as conn:
         await project_of(conn, p, body.project_id, "agents:write")
         if body.agent_id and not await conn.fetchval("SELECT 1 FROM agents WHERE id = $1 AND project_id = $2", body.agent_id, body.project_id):
-            raise AppError("AGENT_NOT_FOUND", "Agent bulunamadı.", 404)
+            raise AppError("AGENT_NOT_FOUND", _t("Agent not found."), 404)
         mid = await retrieval.write_memory(conn, org_id=p.org_id, project_id=body.project_id, memory_type=body.memory_type, text=body.text, agent_id=body.agent_id, owner_user_id=p.user_id,
                                            source=body.source_reference, confidence=body.confidence, expires_at=body.expires_at, access_policy=body.access_policy, verification="verified", content=body.content)
         await p.audit(conn, "memory.created", "memory", mid, body.project_id, type=body.memory_type)
@@ -194,7 +195,7 @@ async def memory_search(body: MemorySearch, p: Principal = Auth):
 @router.patch("/memory/{memory_id}", tags=M)
 async def verify_memory(memory_id: UUID, body: MemoryPatch, p: Principal = Auth):
     async with p.tx() as conn:
-        m = await owned(conn, p, "memory_records", memory_id, "agents:write", "Hafıza kaydı")
+        m = await owned(conn, p, "memory_records", memory_id, "agents:write", "Memory record")
         await conn.execute("UPDATE memory_records SET verification_status = $2 WHERE id = $1", memory_id, body.verification_status)
         await p.audit(conn, f"memory.{body.verification_status}", "memory", memory_id, m["project_id"])
     return {"id": memory_id, **body.model_dump()}
@@ -203,6 +204,6 @@ async def verify_memory(memory_id: UUID, body: MemoryPatch, p: Principal = Auth)
 @router.delete("/memory/{memory_id}", status_code=204, tags=M)
 async def delete_memory(memory_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        m = await owned(conn, p, "memory_records", memory_id, "agents:write", "Hafıza kaydı")
+        m = await owned(conn, p, "memory_records", memory_id, "agents:write", "Memory record")
         await conn.execute("DELETE FROM memory_records WHERE id = $1", memory_id)
         await p.audit(conn, "memory.deleted", "memory", memory_id, m["project_id"])

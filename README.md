@@ -34,7 +34,7 @@ Company certificates, SSO, monitoring and Kubernetes: [docs/INSTALL.md](docs/INS
 | Evaluation | Test sets, version comparison, optional gate that blocks low-scoring releases |
 | Security | Tenant isolation with PostgreSQL RLS, RBAC, SSO (OIDC), encrypted secret store or Vault, append-only audit log, PII masking |
 
-The console is available in English and Turkish. Server-side texts such as error messages, default alert names and agent templates are currently Turkish.
+The console and the server speak English and Turkish. Error messages follow the `Accept-Language` header (the console sends the language you picked); alerts, notifications and platform messages to end users follow the organization's language, set under Settings. The demo data set and the code comments are in Turkish.
 
 Status against the specification and known limits: [docs/STATUS.md](docs/STATUS.md).
 

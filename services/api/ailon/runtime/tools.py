@@ -13,6 +13,7 @@ from ..core import bus, cache, db, egress, secretstore
 from ..core.audit import audit, emit
 from ..core.config import settings
 from ..core.errors import AppError
+from ..core.i18n import t as _t
 from ..core.schemas import checksum
 from ..core.security import redact
 from ..core.tracing import now
@@ -72,7 +73,7 @@ async def mcp_request(url: str, method: str, params: dict, *, allow_external: bo
     async def rpc(payload: dict) -> tuple[dict, dict]:
         r = await egress.request("POST", url, allow_external=allow_external, headers=headers, json=payload, timeout=timeout)
         if r.status_code >= 400:
-            raise ToolFailure(f"MCP sunucusu HTTP {r.status_code}", retriable=r.status_code >= 500)
+            raise ToolFailure(_t("MCP server HTTP {}", r.status_code), retriable=r.status_code >= 500)
         if "id" not in payload:
             return {}, dict(r.headers)
         text = r.text
@@ -101,7 +102,7 @@ async def _call_mcp(ctx: ToolContext, tool: dict, args: dict) -> object:
                           allow_external=bool(tool["execution_config"].get("network_egress_allowed")),
                           timeout=tool["execution_config"].get("timeout_seconds", 10))
     if r.get("isError"):
-        raise ToolFailure("MCP tool hatası: " + str(r.get("content"))[:300])
+        raise ToolFailure(_t("MCP tool error: ") + str(r.get("content"))[:300])
     return r.get("structuredContent") or {"content": r.get("content")}
 
 
@@ -109,13 +110,13 @@ async def _dispatch(ctx: ToolContext, tool: dict, args: dict) -> object:
     if tool["tool_type"] == "function":
         fn = HANDLERS.get(tool["execution_config"].get("connection", {}).get("handler", tool["name"]))
         if not fn:
-            raise ToolFailure("Bu function tool için kayıtlı bir handler yok.")
+            raise ToolFailure(_t("No handler is registered for this function tool."))
         return await fn(ctx, **args)
     if tool["tool_type"] == "api":
         return await _call_api(ctx, tool, args)
     if tool["tool_type"] == "mcp":
         return await _call_mcp(ctx, tool, args)
-    raise ToolFailure(f"'{tool['tool_type']}' türü bu sürümde çalıştırılmıyor.")
+    raise ToolFailure(_t("The '{}' type cannot run in this version.", tool['tool_type']))
 
 
 async def _execute(ctx: ToolContext, tool: dict, args: dict) -> Outcome:
@@ -124,7 +125,7 @@ async def _execute(ctx: ToolContext, tool: dict, args: dict) -> Outcome:
     # Onaylı/yan etkili işlem idempotent ilan edilmediyse tekrar denenmez
     retries = cfg.get("retry_count", 0) if cfg.get("idempotent") or not tool["approval_required"] else 0
     if await cache.get_int(breaker) >= 5:
-        return Outcome("failed", code="TOOL_EXECUTION_FAILED", message="Tool art arda hata verdiği için geçici olarak durduruldu.")
+        return Outcome("failed", code="TOOL_EXECUTION_FAILED", message=_t("The tool failed repeatedly and has been paused for a while."))
     outcome = Outcome("failed", code="TOOL_EXECUTION_FAILED")
     for attempt in range(retries + 1):
         try:
@@ -133,7 +134,7 @@ async def _execute(ctx: ToolContext, tool: dict, args: dict) -> Outcome:
             await cache.delete(breaker)
             return Outcome("completed", out)
         except TimeoutError:
-            outcome = Outcome("timed_out", code="EXECUTION_TIMEOUT", message=f"Tool {timeout} sn içinde yanıt vermedi.")
+            outcome = Outcome("timed_out", code="EXECUTION_TIMEOUT", message=_t("The tool did not respond within {} s.", timeout))
             retriable = True
         except ToolFailure as e:
             outcome = Outcome("failed", code="TOOL_EXECUTION_FAILED", message=str(e))
@@ -163,8 +164,8 @@ async def invoke(ctx: ToolContext, name: str, args, key: str) -> Outcome:
     async with db.tenant(ctx.org_id, ctx.project_id) as conn:
         t = await conn.fetchrow("SELECT * FROM tools WHERE project_id = $1 AND name = $2", ctx.project_id, name)
         if not t:
-            await log(conn, "denied", None, reason="tool yok")
-            return Outcome("denied", code="PERMISSION_DENIED", message=f"'{name}' adlı tool tanımlı değil.")
+            await log(conn, "denied", None, reason=_t("no such tool"))
+            return Outcome("denied", code="PERMISSION_DENIED", message=_t("There is no tool named '{}'.", name))
         tool = dict(t)
         await conn.execute("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", f"{tool['id']}:{key}")
         prev = await conn.fetchrow("SELECT * FROM tool_executions WHERE project_id = $1 AND tool_id = $2 AND idempotency_key = $3", ctx.project_id, tool["id"], key)
@@ -177,9 +178,9 @@ async def invoke(ctx: ToolContext, name: str, args, key: str) -> Outcome:
                 return Outcome(prev["status"], code=e.get("code", ""), message=e.get("message", ""), execution_id=prev["id"])
             if prev["status"] == "running" and not tool["execution_config"].get("idempotent") and tool["approval_required"]:
                 # Worker işlem sırasında kapanmış: sonucu bilinmeyen yan etkili işlem kendiliğinden tekrarlanmaz
-                err = {"code": "TOOL_EXECUTION_FAILED", "message": "İşlem yarıda kaldı, sonucu doğrulanamadı; elle kontrol edin."}
+                err = {"code": "TOOL_EXECUTION_FAILED", "message": _t("The action was interrupted and its result could not be verified; check it manually.")}
                 await conn.execute("UPDATE tool_executions SET status = 'failed', error = $2, completed_at = NOW() WHERE id = $1", prev["id"], err)
-                await log(conn, "failure", prev["id"], reason="sonuç bilinmiyor")
+                await log(conn, "failure", prev["id"], reason=_t("result unknown"))
                 return Outcome("failed", execution_id=prev["id"], **err)
             if prev["status"] == "waiting_approval":
                 approved = await conn.fetchrow("SELECT * FROM approvals WHERE tool_execution_id = $1 ORDER BY created_at DESC LIMIT 1", prev["id"])
@@ -190,11 +191,11 @@ async def invoke(ctx: ToolContext, name: str, args, key: str) -> Outcome:
         digest = action_checksum(name, args, ctx.agent_id, origin)
         if approved and d.effect != "deny":
             if approved["status"] != "approved":
-                word = "reddedildi" if approved["status"] == "rejected" else "süresi doldu"
-                note = f" Not: {approved['decision_comment']}" if approved["decision_comment"] else ""
-                d = policy.Decision("deny", "PERMISSION_DENIED", f"İnsan onayı {word}.{note}", d.checks)
+                word = _t("rejected") if approved["status"] == "rejected" else _t("expired")
+                note = _t(" Note: {}", approved['decision_comment']) if approved["decision_comment"] else ""
+                d = policy.Decision("deny", "PERMISSION_DENIED", _t("Human approval {}.{}", word, note), d.checks)
             elif approved["action_checksum"] != digest:
-                d = policy.Decision("deny", "APPROVAL_INVALID", "Onaylanan parametreler değişmiş; onay geçersiz.", d.checks)
+                d = policy.Decision("deny", "APPROVAL_INVALID", _t("The approved parameters have changed; the approval is not valid."), d.checks)
             else:
                 d = policy.Decision("allow", checks=d.checks)
         exec_id = prev["id"] if prev else await conn.fetchval(
@@ -237,7 +238,7 @@ async def request_approval(conn, ctx: ToolContext, *, action: dict, digest: str,
                                   requested_by_agent_id, impact, expires_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id""",
         ctx.project_id, ctx.run_id, ctx.workflow_run_id, node_id, execution_id, action, digest, ctx.agent_id, impact,
         now() + timedelta(hours=ttl_hours or settings().approval_ttl_hours))
-    title = f"Onay bekliyor: {action.get('tool') or action.get('title', 'işlem')}"
+    title = _t("Waiting for approval: {}", action.get('tool') or action.get('title', _t("action")))
     await conn.execute("INSERT INTO notifications (project_id, type, title, body, payload) VALUES ($1,'approval',$2,$3,$4)",
                        ctx.project_id, title[:255], impact, {"approval_id": str(aid)})
     await emit(conn, org_id=ctx.org_id, project_id=ctx.project_id, type_="approval.requested",

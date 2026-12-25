@@ -11,7 +11,7 @@ Kurumların AI agent'larını kendi altyapılarında tasarladığı, çalıştı
 Gerekenler: Docker Engine 24+ ve Compose v2 olan bir Linux sunucu (en az 4 çekirdek, 8 GB RAM), sunucuya yönlenen bir alan adı ve erişebildiği bir dil modeli servisi.
 
 ```bash
-./deploy/install.sh --domain ailon.kurum.com --org "Kurum Adı" --email yonetici@kurum.com
+./deploy/install.sh --lang tr --domain ailon.kurum.com --org "Kurum Adı" --email yonetici@kurum.com
 ```
 
 Betik gizli anahtarları üretir (`.env`), imajları derler, veritabanını hazırlar, TLS sertifikasını alır ve yönetici parolasını bir kez gösterir. İlk girişte konsol sizi adım adım yönlendirir: model bağla → doküman yükle → agent oluştur → test et ve yayınla → kanala bağla.
@@ -33,6 +33,8 @@ Kurum içi sertifika, SSO, izleme, yedekleme, güncelleme ve Kubernetes: [docs/K
 | Gözlem | Adım adım trace, metrik, alarm, OpenTelemetry ve Prometheus çıkışı |
 | Değerlendirme | Test setleri, sürüm karşılaştırma, düşük başarıda yayını engelleme |
 | Güvenlik | PostgreSQL RLS ile tenant izolasyonu, RBAC, SSO (OIDC), şifreli secret kasası veya Vault, değiştirilemez denetim kaydı, PII maskeleme |
+
+Konsol ve sunucu Türkçe ve İngilizce çalışır. Hata mesajları konsolda seçtiğiniz dilde gelir; alarmlar, bildirimler ve platformun son kullanıcıya yazdığı mesajlar kurumun Ayarlar'daki dilini izler.
 
 Şartnameye göre durum ve bilinen sınırlar: [docs/DURUM.md](docs/DURUM.md).
 

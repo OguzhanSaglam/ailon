@@ -16,7 +16,7 @@ import asyncpg
 import psutil
 from prometheus_client import Counter, Gauge, Histogram, start_http_server
 
-from ..core import bus, cache, db
+from ..core import bus, cache, db, i18n
 from ..core.config import settings
 from ..core.tracing import exporter
 from ..runtime import agent, channels, deploy, documents, evaluation, webhooks, workflow
@@ -25,9 +25,9 @@ from . import scheduler
 log = logging.getLogger("ailon.worker")
 HANDLERS = {"agent_run": agent.execute, "workflow_run": workflow.execute, "document": documents.process, "evaluation": evaluation.run,
             "deployment": deploy.run, "channel_delivery": channels.deliver, "webhook_delivery": webhooks.deliver}
-JOBS = Counter("ailon_jobs_total", "Tamamlanan işler", ["kind", "result"])
-DURATION = Histogram("ailon_job_seconds", "İş süresi", ["kind"], buckets=(.05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60, 300))
-ACTIVE = Gauge("ailon_jobs_active", "Çalışan işler")
+JOBS = Counter("ailon_jobs_total", "Completed jobs", ["kind", "result"])
+DURATION = Histogram("ailon_job_seconds", "Job duration", ["kind"], buckets=(.05, .1, .25, .5, 1, 2.5, 5, 10, 30, 60, 300))
+ACTIVE = Gauge("ailon_jobs_active", "Running jobs")
 
 
 class Worker:
@@ -52,7 +52,7 @@ class Worker:
                 ok = await conn.fetchval("UPDATE jobs SET lease_expires_at = NOW() + make_interval(secs => $3) WHERE id = $1 AND lease_token = $2 AND status = 'running' RETURNING 1",
                                          job["id"], job["lease_token"], settings().job_lease_seconds)
             if not ok:
-                log.warning("lease kaybedildi: %s %s", job["kind"], job["id"])
+                log.warning("lease lost: %s %s", job["kind"], job["id"])
                 task.cancel()
                 return
 
@@ -66,6 +66,7 @@ class Worker:
         kind, result = job["kind"], "ok"
         ACTIVE.inc()
         try:
+            await i18n.use_org(job["organization_id"])
             await HANDLERS[kind](job)
             await self._finish(job, "status = 'done', finished_at = NOW()")
         except evaluation.Later as e:
@@ -77,7 +78,7 @@ class Worker:
             raise
         except Exception as e:
             result = "error"
-            log.exception("iş başarısız: %s %s", kind, job["id"])
+            log.exception("job failed: %s %s", kind, job["id"])
             if job["attempts"] >= job["max_attempts"] and kind not in ("agent_run", "workflow_run") or job["attempts"] > job["max_attempts"]:
                 await self._finish(job, "status = 'dead', finished_at = NOW(), last_error = $3", str(e)[:1000])
             else:
@@ -111,7 +112,7 @@ class Worker:
             side.append(asyncio.create_task(scheduler.loop(self.stop)))
         if "channel_delivery" in self.kinds:
             side.append(asyncio.create_task(channels.poll_telegram(self.stop)))
-        log.info("worker hazır: %s kinds=%s", self.id, ",".join(self.kinds))
+        log.info("worker ready: %s kinds=%s", self.id, ",".join(self.kinds))
         async with bus.Wakeup("ailon.jobs.*", poll=0.2) as wake:
             while not self.stop.is_set():
                 try:
@@ -120,7 +121,7 @@ class Worker:
                         continue
                     job = await self.claim()
                 except (asyncpg.PostgresError, OSError, asyncpg.InterfaceError) as e:
-                    log.error("kuyruk okunamadı: %s", e)
+                    log.error("could not read the queue: %s", e)
                     await asyncio.sleep(2)
                     continue
                 if job:
@@ -135,7 +136,7 @@ class Worker:
                     await asyncio.wait({waiter, stopper}, return_when=asyncio.FIRST_COMPLETED, timeout=0.5)
                     waiter.cancel()
                     stopper.cancel()
-        log.info("kapanıyor: %d iş bekleniyor", len(self.tasks))
+        log.info("shutting down: waiting for %d jobs", len(self.tasks))
         if self.tasks:
             _, left = await asyncio.wait(self.tasks, timeout=20)
             for t in left:  # yarım kalan işi lease süresi dolunca başka worker devralır
@@ -162,7 +163,7 @@ def main() -> None:
         try:
             start_http_server(settings().metrics_port)
         except OSError as e:
-            log.warning("metrics portu açılamadı: %s", e)
+            log.warning("could not open the metrics port: %s", e)
     asyncio.run(Worker(a.kinds.split(","), a.concurrency).main(not a.no_scheduler))
 
 

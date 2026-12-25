@@ -17,7 +17,7 @@ RANGES = {"24h": ("24 hours", "1 hour"), "7d": ("7 days", "6 hours"), "30d": ("3
 LIVE = "NOT metadata ? 'evaluation_id'"
 
 
-@router.get("/metrics/overview", summary="Dashboard: sayaçlar, zaman serisi, dağılımlar")
+@router.get("/metrics/overview", summary="Dashboard: counters, time series, distributions")
 async def overview(project_id: UUID | None = None, range: Literal["24h", "7d", "30d"] = "24h", p: Principal = Auth):
     args: list = []
     where = scope_sql(p, args, project_id)
@@ -53,7 +53,7 @@ async def overview(project_id: UUID | None = None, range: Literal["24h", "7d", "
             "business": {**conv, **fb}}
 
 
-@router.get("/traces", summary="Trace listesi")
+@router.get("/traces", summary="List traces")
 async def traces(p: Principal = Auth, project_id: UUID | None = None, agent_id: UUID | None = None, status: str | None = None, q: str | None = None, page: Page = 1, page_size: PageSize = 25):
     args: list = []
     where = scope_sql(p, args, project_id, "traces:read", "r.project_id")
@@ -74,7 +74,7 @@ async def traces(p: Principal = Auth, project_id: UUID | None = None, agent_id: 
                 FROM trace_spans s WHERE s.trace_id = r.trace_id AND s.run_id = r.id) s ON TRUE WHERE {where}""", args, page, page_size, "created_at DESC")
 
 
-@router.get("/traces/{trace_id}", summary="Trace detayı (span ağacı; hassas alanlar maskeli)")
+@router.get("/traces/{trace_id}", summary="Trace details (span tree; sensitive fields masked)")
 async def trace(trace_id: str, p: Principal = Auth):
     async with p.tx() as conn:
         spans = db.rows(await conn.fetch("SELECT * FROM trace_spans WHERE trace_id = $1 ORDER BY started_at", trace_id))
@@ -94,7 +94,7 @@ async def trace(trace_id: str, p: Principal = Auth):
             "run": {k: run[k] for k in ("id", "agent_id", "agent", "version", "status", "conversation_id", "model_name", "input_tokens", "output_tokens", "cost_usd", "environment", "error", "feedback")} if run else None}
 
 
-@router.get("/events", summary="Son olaylar")
+@router.get("/events", summary="Recent events")
 async def events(p: Principal = Auth, project_id: UUID | None = None, page: Page = 1, page_size: PageSize = 20):
     args: list = []
     where = scope_sql(p, args, project_id)
@@ -127,7 +127,7 @@ async def alerts(p: Principal = Auth, project_id: UUID | None = None, status: st
 @router.post("/alerts/{alert_id}/acknowledge")
 async def acknowledge(alert_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        a = await owned(conn, p, "alerts", alert_id, "traces:read", "Alarm")
+        a = await owned(conn, p, "alerts", alert_id, "traces:read", "Alert")
         await conn.execute("UPDATE alerts SET status = 'acknowledged', acknowledged_by = $2 WHERE id = $1 AND status = 'firing'", alert_id, p.user_id)
         await p.audit(conn, "alert.acknowledged", "alert", alert_id, a["project_id"])
     return {"id": alert_id, "status": "acknowledged"}
@@ -136,13 +136,13 @@ async def acknowledge(alert_id: UUID, p: Principal = Auth):
 @router.patch("/alert-rules/{rule_id}")
 async def patch_rule(rule_id: UUID, body: RulePatch, p: Principal = Auth):
     async with p.tx() as conn:
-        r = await owned(conn, p, "alert_rules", rule_id, "agents:deploy", "Alarm kuralı")
+        r = await owned(conn, p, "alert_rules", rule_id, "agents:deploy", "Alert rule")
         await db.patch(conn, "alert_rules", rule_id, body.model_dump(exclude_unset=True, exclude_none=True))
         await p.audit(conn, "alert_rule.updated", "alert_rule", rule_id, r["project_id"], **body.model_dump(exclude_unset=True))
     return {"id": rule_id}
 
 
-@router.get("/infrastructure", tags=["Infrastructure"], summary="Worker, kuyruk ve GPU durumu")
+@router.get("/infrastructure", tags=["Infrastructure"], summary="Worker, queue and GPU status")
 async def infrastructure(p: Principal = Auth):
     async with p.tx() as conn:
         ws = db.rows(await conn.fetch("SELECT *, last_seen > NOW() - interval '20 seconds' AS alive FROM workers ORDER BY started_at"))

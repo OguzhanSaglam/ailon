@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ailon.dev/schemas/policy-profile.schema.json",
   "title": "AILON Agent Policy Profile",
-  "description": "Her agent için politika profili. System prompt bir güvenlik kontrolü DEĞİLDİR; bu profil backend'de her tool çağrısında uygulanır.",
+  "description": "Policy profile for each agent. A system prompt is NOT a security control; the backend enforces this profile on every tool call.",
   "type": "object",
   "required": ["agent_id", "permissions"],
   "additionalProperties": false,
@@ -34,7 +34,7 @@
           "type": "array",
           "items": { "type": "string" },
           "example": ["payment.refund", "account.delete"],
-          "description": "Bu listedeki işlemler onay kaydı oluşmadan çalışmaz."
+          "description": "Actions in this list do not run without an approval record."
         }
       }
     }

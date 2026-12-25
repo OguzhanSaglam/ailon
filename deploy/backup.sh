@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Tutarlı yedek: veritabanı + dosyalar + checksum. Cron örneği: 15 * * * * /opt/ailon/deploy/backup.sh
-#   BACKUP_DIR (varsayılan ./backups)  KEEP (varsayılan 48 yedek)
-# Compose dışında: BACKUP_DATABASE_URL ve BACKUP_FILES_DIR verin.
+# Consistent backup: database + files + checksum. Cron example: 15 * * * * /opt/ailon/deploy/backup.sh
+#   BACKUP_DIR (default ./backups)  KEEP (default 48 backups)
+# Outside Compose: set BACKUP_DATABASE_URL and BACKUP_FILES_DIR.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [ -f .env ] && [ -z "${BACKUP_DATABASE_URL:-}" ] && { set -a; . ./.env; set +a; }

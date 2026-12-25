@@ -12,6 +12,7 @@
 |---|---|
 | Public domain | None; a Let's Encrypt certificate is obtained automatically (ports 80 and 443 must be open) |
 | Your own certificate | Put `tls.crt` and `tls.key` in `deploy/certs/` and use `--tls certs` |
+| Turkish as the default message language | `--lang tr` (writes `DEFAULT_LANGUAGE` to `.env`; each organization can choose its own under Settings) |
 | Closed network or trial | `--tls internal` (Caddy creates its own CA, which browsers must be told to trust) |
 
 The script can be run again; an existing `.env` and data are kept. **Back up `.env` somewhere safe:** without `MASTER_KEY`, secrets in the built-in store can never be opened again.

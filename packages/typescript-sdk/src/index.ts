@@ -1,4 +1,4 @@
-/** AILON TypeScript SDK (Node 20+ ve tarayıcı). API anahtarını tarayıcıya koymayın; web için widget'ı kullanın. */
+/** AILON TypeScript SDK (Node 20+ and browser). Do not put an API key in the browser; use the widget on websites. */
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export type RunOptions = { conversationId?: string; metadata?: Record<string, unknown>; idempotencyKey?: string };
@@ -38,7 +38,7 @@ export class Ailon {
     run: (workflowId: string, input: Record<string, unknown> = {}) => this.request<{ run_id: string }>("POST", `/workflows/${workflowId}/runs`, { input }),
     getRun: (runId: string) => this.request("GET", `/workflow-runs/${runId}`),
   };
-  /** SSE olayları; bağlantı koparsa Last-Event-ID ile kaldığı yerden sürer. */
+  /** SSE events; resumes with Last-Event-ID if the connection drops. */
   async *events(runId: string): AsyncGenerator<RunEvent> {
     let last = "";
     for (let failures = 0; failures < 5; failures++) {
@@ -63,11 +63,11 @@ export class Ailon {
       } catch (e) { if (e instanceof AilonError) throw e; }
       await new Promise((s) => setTimeout(s, Math.min(5000, 500 * 2 ** failures)));
     }
-    throw new AilonError(0, "STREAM_LOST", "Olay akışı sürdürülemedi.");
+    throw new AilonError(0, "STREAM_LOST", "The event stream could not be resumed.");
   }
 }
 
-/** X-AILON-Signature doğrulaması; body ham istek gövdesi olmalı. */
+/** Verifies X-AILON-Signature; body must be the raw request body. */
 export function verifyWebhook(secret: string, signature: string, body: string | Uint8Array, toleranceSeconds = 300): boolean {
   const p = Object.fromEntries(signature.split(",").map((x) => x.split("=", 2) as [string, string])), ts = Number(p.t);
   if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > toleranceSeconds) return false;

@@ -13,6 +13,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .config import settings
 from .errors import AppError
+from .i18n import t as _t
 
 _N, _R, _P = 2**14, 8, 1
 
@@ -41,7 +42,7 @@ def read_token(token: str, kind: str) -> dict:
     try:
         return jwt.decode(token, settings().jwt_secret, algorithms=["HS256"], audience=kind, issuer="ailon")
     except jwt.PyJWTError as e:
-        raise AppError("AUTHENTICATION_FAILED", "Oturum geçersiz veya süresi dolmuş.", 401) from e
+        raise AppError("AUTHENTICATION_FAILED", _t("Your session is not valid or has expired."), 401) from e
 
 
 def new_api_key() -> tuple[str, str, str]:
@@ -106,7 +107,7 @@ def redact(value: Any) -> Any:
     if isinstance(value, str):
         return _PHONE.sub("[TELEFON]", _EMAIL.sub("[E-POSTA]", redact_critical(value)))
     if isinstance(value, dict):
-        return {k: "[GİZLİ]" if _SECRET_KEYS.search(str(k)) and isinstance(v, str) else redact(v) for k, v in value.items()}
+        return {k: "[REDACTED]" if _SECRET_KEYS.search(str(k)) and isinstance(v, str) else redact(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
     return value

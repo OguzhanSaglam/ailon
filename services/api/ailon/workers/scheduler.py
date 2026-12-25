@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 import asyncpg
 from croniter import croniter
 
-from ..core import bus, db
+from ..core import bus, db, i18n
 from ..core.audit import audit, emit
 from ..core.config import settings
 from ..runtime import agent as agent_rt
@@ -77,8 +77,8 @@ METRICS = {
     "approval_age": "SELECT extract(epoch FROM NOW() - min(created_at)) / 60 FROM approvals WHERE project_id = $1 AND status = 'pending' AND $2::int IS NOT NULL",
     "model_down": "SELECT count(*) FROM model_providers WHERE project_id = $1 AND status = 'active' AND health->>'status' = 'down' AND $2::int IS NOT NULL",
 }
-UNITS = {"error_rate": "%{:.0f} hata", "tool_error_rate": "%{:.0f} tool hatası", "avg_latency_ms": "ortalama {:.0f} ms", "queue_depth": "{:.0f} iş bekliyor",
-         "approval_age": "{:.0f} dakikadır bekleyen onay", "model_down": "{:.0f} model sağlayıcı yanıt vermiyor"}
+UNITS = {"error_rate": "{:.0f}% errors", "tool_error_rate": "{:.0f}% tool errors", "avg_latency_ms": "{:.0f} ms on average", "queue_depth": "{:.0f} jobs waiting",
+         "approval_age": "an approval has been waiting for {:.0f} minutes", "model_down": "{:.0f} model providers not responding"}
 
 
 async def evaluate_alerts(p: dict) -> None:
@@ -88,7 +88,7 @@ async def evaluate_alerts(p: dict) -> None:
             firing = value is not None and float(value) >= float(r["threshold"])
             open_ = await conn.fetchrow("SELECT id FROM alerts WHERE rule_id = $1 AND status <> 'resolved'", r["id"])
             if firing and not open_:
-                detail = UNITS[r["metric"]].format(float(value))
+                detail = i18n.t(UNITS[r["metric"]], float(value))
                 aid = await conn.fetchval("INSERT INTO alerts (project_id, rule_id, severity, title, detail, value) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", p["id"], r["id"], r["severity"], r["name"], detail, float(value))
                 await conn.execute("INSERT INTO notifications (project_id, type, title, body, payload) VALUES ($1,'alert',$2,$3,$4)", p["id"], r["name"], detail, {"alert_id": str(aid)})
                 await emit(conn, org_id=p["organization_id"], project_id=p["id"], type_="alert.fired", data={"alert_id": str(aid), "metric": r["metric"], "value": float(value), "severity": r["severity"]})
@@ -135,6 +135,7 @@ async def _lead(lock: asyncpg.Connection, stop: asyncio.Event) -> None:
             pass
         if tick % 4 == 0:
             for p in await _projects():
+                await i18n.use_org(p["organization_id"])
                 await expire_approvals(p)
                 await run_schedules(p)
                 if tick % 60 == 0:
@@ -156,7 +157,7 @@ async def loop(stop: asyncio.Event) -> None:
                 await _wait(stop, 3)
             await _lead(lock, stop)
         except Exception:
-            log.exception("zamanlayıcı hatası; yeniden bağlanılıyor")
+            log.exception("scheduler error; reconnecting")
             await _wait(stop, 3)
         finally:
             if lock:

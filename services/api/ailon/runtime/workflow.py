@@ -5,6 +5,7 @@ from uuid import UUID
 from ..core import bus, db, egress, schemas
 from ..core.audit import emit, enqueue
 from ..core.errors import AppError, invalid
+from ..core.i18n import t as _t
 from ..core.tracing import Span, Tracer, new_trace_id, now
 from . import expr, models, retrieval, tools
 from .agent import create_run
@@ -21,22 +22,22 @@ def validate_definition(d: dict) -> dict:
     ids = [n["id"] for n in d["nodes"]]
     problems = []
     if len(set(ids)) != len(ids):
-        problems.append({"message": "Node kimlikleri tekil olmalı."})
-    need = {"agent": ("agent_id", "bir agent seçin"), "tool": ("tool_name", "bir tool seçin")}
+        problems.append({"message": _t("Node IDs must be unique.")})
+    need = {"agent": ("agent_id", _t("choose an agent")), "tool": ("tool_name", _t("choose a tool"))}
     cfg_need = {"condition": "expression", "llm": "prompt", "webhook": "url", "memory": "text"}
     for n in d["nodes"]:
         if n["type"] in need and not n.get(need[n["type"]][0]):
             problems.append({"node": n["id"], "message": f"{n['id']}: {need[n['type']][1]}."})
         if (k := cfg_need.get(n["type"])) and not n.get("config", {}).get(k):
-            problems.append({"node": n["id"], "message": f"{n['id']}: '{k}' alanı boş."})
+            problems.append({"node": n["id"], "message": _t("{}: the '{}' field is empty.", n['id'], k)})
         if n["type"] == "condition" and n.get("config", {}).get("expression"):
             expr.parse(n["config"]["expression"])
     if "input" not in [n["type"] for n in d["nodes"]]:
-        problems.append({"message": "Bir giriş (input) node'u gerekli."})
+        problems.append({"message": _t("An input node is required.")})
     for e in d["edges"]:
         for side in ("from", "to"):
             if e[side] not in ids:
-                problems.append({"message": f"Bağlantı bilinmeyen node'a gidiyor: {e[side]}"})
+                problems.append({"message": _t("A connection points to an unknown node: {}", e[side])})
         if e.get("condition") and e["condition"] not in ("true", "false", "error"):
             expr.parse(e["condition"])
     if not problems:
@@ -53,7 +54,7 @@ def validate_definition(d: dict) -> dict:
                     if not indeg[e["to"]]:
                         queue.append(e["to"])
         if seen != len(ids):
-            problems.append({"message": "Workflow döngü içeriyor."})
+            problems.append({"message": _t("The workflow contains a cycle.")})
     if problems:
         raise invalid(problems[0]["message"], errors=problems)
     return d
@@ -88,7 +89,7 @@ class Engine:
         async with self.tx() as conn:
             token = await conn.fetchval("SELECT lease_token FROM jobs WHERE id = $1", self.job["id"])
             if token != self.job["lease_token"]:
-                raise RuntimeError("lease kaybedildi")
+                raise RuntimeError(_t("lease lost"))
             self.status = await conn.fetchval("SELECT status FROM workflow_runs WHERE id = $1", self.id)
             self.state = {r["node_id"]: dict(r) for r in await conn.fetch("SELECT * FROM workflow_node_runs WHERE workflow_run_id = $1", self.id)}
 
@@ -191,7 +192,7 @@ class Engine:
             async with self.tx() as conn:
                 pid = data.get("provider_id") or await conn.fetchval("SELECT id FROM model_providers WHERE project_id = $1 AND status = 'active' ORDER BY created_at LIMIT 1", self.project)
                 if not pid:
-                    raise invalid("Projede etkin model sağlayıcı yok.")
+                    raise invalid(_t("This project has no active model provider."))
                 mid = data.get("model_id") or await conn.fetchval("SELECT model_name FROM model_catalog WHERE provider_id = $1 AND status = 'active' ORDER BY model_name LIMIT 1", UUID(str(pid)))
             msgs = ([{"role": "system", "content": data["system"]}] if data.get("system") else []) + [{"role": "user", "content": str(data["prompt"])}]
             r = await models.chat(self.org, self.project, {"provider_id": pid, "model_id": mid, "temperature": data.get("temperature", 0.2),
@@ -233,7 +234,7 @@ class Engine:
             if out.status != "completed":
                 raise AppError(out.code or "TOOL_EXECUTION_FAILED", out.message, 502)
             return out.output if isinstance(out.output, dict) else {"value": out.output}
-        raise invalid(f"Bilinmeyen node türü: {kind}")
+        raise invalid(_t("Unknown node type: {}", kind))
 
     async def external_allowed(self) -> bool:
         async with self.tx() as conn:
@@ -251,7 +252,7 @@ class Engine:
                 return None
             agent_id = UUID(node["agent_id"])
             if not await conn.fetchval("SELECT 1 FROM agents WHERE id = $1 AND project_id = $2", agent_id, self.project):
-                raise AppError("AGENT_NOT_FOUND", "Agent bu projede bulunamadı.", 404)
+                raise AppError("AGENT_NOT_FOUND", _t("The agent was not found in this project."), 404)
             version = await resolve_version(conn, agent_id, data.get("environment", "production"), str(self.id))
             text = data.get("prompt") or (self.run["input"] or {}).get("text") or db.dumps(self.run["input"])
             rid = await create_run(conn, org_id=self.org, project_id=self.project, agent_id=agent_id, version_id=version, content=str(text), trace_id=self.run["trace_id"],
@@ -273,10 +274,10 @@ class Engine:
             await self.put(node, "waiting")
             return None
         if a["action_checksum"] != digest:
-            raise AppError("APPROVAL_INVALID", "Onaylanan içerik değişmiş; onay geçersiz.", 409)
+            raise AppError("APPROVAL_INVALID", _t("The approved content has changed; the approval is not valid."), 409)
         # Red bir hata değil karardır: 'false' kenarı varsa oradan devam eder
         if a["status"] != "approved" and not any(e["from"] == node["id"] and e.get("condition") for e in self.d["edges"]):
-            raise AppError("PERMISSION_DENIED", "Onay reddedildi." if a["status"] == "rejected" else "Onay süresi doldu.", 403)
+            raise AppError("PERMISSION_DENIED", _t("The approval was rejected.") if a["status"] == "rejected" else _t("The approval expired."), 403)
         return {"result": a["status"] == "approved", "decision": a["status"], "comment": a["decision_comment"], "decided_by": str(a["decided_by"] or "")}
 
     async def advance(self) -> None:
@@ -348,7 +349,7 @@ async def execute(job: dict) -> None:
         return
     eng = Engine(job, run, definition)
     if job["attempts"] > job["max_attempts"]:
-        return await eng.close("failed", error={"code": "EXECUTION_FAILED", "message": "Workflow art arda yarıda kaldı."})
+        return await eng.close("failed", error={"code": "EXECUTION_FAILED", "message": _t("The workflow was interrupted repeatedly.")})
     await eng.advance()
 
 

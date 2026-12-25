@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# İnternetsiz kurulum paketi: imajlar + kurulum dosyaları + checksum listesi. İnternete bağlı makinede çalıştırın.
+# Offline install package: images + install files + checksum list. Run on a machine with internet access.
 #   ./infrastructure/airgap/bundle.sh dist/ailon-airgap-1.0.0
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,11 +13,11 @@ if [ -n "${IMAGES:-}" ]; then list=$IMAGES; else
   [ -z "$touched" ] || rm -f .env
 fi
 for i in $list; do f="$OUT/images/$(echo "$i" | tr '/:' '__').tar"; docker save -o "$f" "$i"; echo "$i"; done > "$OUT/images.txt"
-tar -cf "$OUT/ailon.tar" --exclude=deploy/certs/* docker-compose.yml deploy infrastructure docs README.md
-# Bağımlılık listesi: kilit dosyaları; imaj SBOM'u için syft kuruluysa ek olarak üretilir
+tar -cf "$OUT/ailon.tar" --exclude=deploy/certs/* docker-compose.yml deploy infrastructure docs README.md README.tr.md
+# Dependency list: lock files; an image SBOM is added if syft is installed
 cp services/api/requirements.lock "$OUT/python-dependencies.txt"; cp apps/web-console/package-lock.json "$OUT/node-dependencies.json"
 if command -v syft >/dev/null; then for i in $list; do syft -q "$i" -o spdx-json > "$OUT/images/$(echo "$i" | tr '/:' '__').spdx.json"; done; fi
 cp infrastructure/airgap/load.sh "$OUT/"
 (cd "$OUT" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
 if [ -n "${SIGNING_KEY:-}" ]; then openssl dgst -sha256 -sign "$SIGNING_KEY" -out "$OUT/SHA256SUMS.sig" "$OUT/SHA256SUMS"; fi
-echo "Paket hazır: $OUT" >&2
+echo "Package ready: $OUT" >&2

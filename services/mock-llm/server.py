@@ -48,7 +48,7 @@ def demo(messages: list[dict], tools: set[str], brief: bool) -> tuple[str, list[
     last_user = max((i for i, m in enumerate(messages) if m["role"] == "user"), default=0)
     ask = _text(messages[last_user])
     low = ask.lower()
-    if "destek konuşmasını" in system and "özetle" in system:
+    if "support conversation" in system or "destek konuşmasını" in system:
         users = re.findall(r"^user: (.+)$", ask, re.M)
         agents = re.findall(r"^agent: (.+)$", ask, re.M)
         return f"Kullanıcı şunu bildirdi: {users[0][:160] if users else '-'} Agent son olarak şu yanıtı verdi: {agents[-1][:200] if agents else '-'}", []

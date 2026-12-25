@@ -12,6 +12,7 @@ from ..core import db, schemas
 from ..core.audit import emit
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import conflict, invalid, not_found
+from ..core.i18n import t as _t
 from ..core.secretstore import check_reference
 from ..runtime.tools import nudge
 from ..workers.scheduler import resume_after
@@ -41,14 +42,14 @@ async def approvals(p: Principal = Auth, project_id: UUID | None = None, status:
             LEFT JOIN tool_executions te ON te.id = ap.tool_execution_id LEFT JOIN tools t ON t.id = te.tool_id WHERE {where}""", args, page, page_size, "created_at DESC")
 
 
-@router.post("/approvals/{approval_id}/decision", tags=AP, summary="Onay veya red; karar veren ve zamanı audit'e yazılır")
+@router.post("/approvals/{approval_id}/decision", tags=AP, summary="Approve or reject; who decided and when is written to the audit log")
 async def decide(approval_id: UUID, body: Decision, p: Principal = Auth):
     async with p.tx() as conn:
-        a = await owned(conn, p, "approvals", approval_id, "approvals:decide", "Onay")
+        a = await owned(conn, p, "approvals", approval_id, "approvals:decide", "Approval")
         r = await conn.fetchrow("UPDATE approvals SET status = $2, decided_by = $3, decision_comment = $4, decided_at = NOW() WHERE id = $1 AND status = 'pending' AND (expires_at IS NULL OR expires_at > NOW()) RETURNING *",
                                 approval_id, body.decision, p.user_id, body.comment)
         if not r:
-            raise conflict("Bu onay artık beklemede değil.", status=a["status"])
+            raise conflict(_t("This approval is no longer pending."), status=a["status"])
         await p.audit(conn, f"approval.{body.decision}", "approval", approval_id, a["project_id"], action=a["requested_action"], comment=body.comment, checksum=a["action_checksum"])
         await emit(conn, org_id=p.org_id, project_id=a["project_id"], type_="approval.decided", data={"approval_id": str(approval_id), "decision": body.decision, "decided_by": str(p.id)})
         await resume_after(conn, p.org_id, r)
@@ -73,7 +74,7 @@ async def policies(p: Principal = Auth, project_id: UUID | None = None):
     return {"items": db.rows(rs), "total": len(rs)}
 
 
-@router.put("/policies", tags=G, summary="Agent veya proje politikasını yaz")
+@router.put("/policies", tags=G, summary="Write an agent or project policy")
 async def put_policy(body: PolicyBody, p: Principal = Auth):
     d = {"agent_id": str(body.agent_id or "*"), "permissions": body.permissions}
     schemas.validate("policy-profile", d)
@@ -92,7 +93,7 @@ async def put_policy(body: PolicyBody, p: Principal = Auth):
 @router.delete("/policies/{policy_id}", status_code=204, tags=G)
 async def delete_policy(policy_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        pl = await owned(conn, p, "policies", policy_id, "policies:write", "Politika")
+        pl = await owned(conn, p, "policies", policy_id, "policies:write", "Policy")
         await conn.execute("DELETE FROM policies WHERE id = $1", policy_id)
         await p.audit(conn, "policy.deleted", "policy", policy_id, pl["project_id"], before=pl["definition"])
 
@@ -123,7 +124,7 @@ async def audit_logs(p: Principal = Auth, action: str | None = None, result: str
         return await db.page(conn, sql, args, page, page_size, "created_at DESC")
 
 
-@router.get("/audit-logs/export", tags=G, summary="CSV dışa aktarma")
+@router.get("/audit-logs/export", tags=G, summary="Export as CSV")
 async def audit_export(p: Principal = Auth, action: str | None = None, result: str | None = None, actor_type: str | None = None, since: datetime | None = None):
     sql, args = await _audit_query(p, action, result, actor_type, None, since)
     async with p.tx() as conn:
@@ -131,7 +132,7 @@ async def audit_export(p: Principal = Auth, action: str | None = None, result: s
         await p.audit(conn, "audit.exported", "audit_log", None, rows=len(rs))
     f = io.StringIO()
     w = csv.writer(f)
-    w.writerow(["zaman", "aktör türü", "aktör", "işlem", "kaynak", "kaynak id", "sonuç", "istek id", "ip", "ayrıntı"])
+    w.writerow([_t("time"), _t("actor type"), _t("actor"), _t("action"), _t("resource"), _t("resource id"), _t("result"), _t("request id"), "ip", _t("details")])
     for r in rs:
         cells = [r["created_at"].isoformat(), r["actor_type"], r["actor"], r["action"], r["resource_type"], r["resource_id"], r["result"], r["request_id"], r["ip"], db.dumps(r["metadata"])]
         w.writerow(["'" + c if isinstance(c, str) and c[:1] in "=+-@" and c else c for c in cells])  # tabloda formül olarak yorumlanmasın
@@ -164,7 +165,7 @@ async def create_hook(body: WebhookCreate, p: Principal = Auth):
     check_endpoint(body.url)
     check_reference(body.secret_reference)
     if bad := [e for e in body.events if e != "*" and e not in EVENTS]:
-        raise invalid("Bilinmeyen olay türü.", events=bad)
+        raise invalid(_t("Unknown event type."), events=bad)
     async with p.tx(body.project_id) as conn:
         await project_of(conn, p, body.project_id, "tools:write")
         wid = await conn.fetchval("INSERT INTO webhook_endpoints (project_id, url, events, secret_reference) VALUES ($1,$2,$3,$4) RETURNING id", body.project_id, body.url, body.events, body.secret_reference)

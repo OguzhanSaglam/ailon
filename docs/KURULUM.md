@@ -5,13 +5,14 @@
 ## Tek sunucu (Docker Compose)
 
 ```bash
-./deploy/install.sh --domain ailon.kurum.com --org "Kurum Adı" --email yonetici@kurum.com
+./deploy/install.sh --lang tr --domain ailon.kurum.com --org "Kurum Adı" --email yonetici@kurum.com
 ```
 
 | Durum | Seçenek |
 |---|---|
 | İnternete açık alan adı | Seçenek vermeyin; Let's Encrypt sertifikası otomatik alınır (80 ve 443 açık olmalı) |
 | Kurumun kendi sertifikası | `deploy/certs/tls.crt` ve `tls.key` koyup `--tls certs` |
+| Varsayılan mesaj dili | `--lang tr` veya `--lang en` (`.env` içinde `DEFAULT_LANGUAGE`; her kurum kendi dilini Ayarlar'dan seçer) |
 | Kapalı ağ, deneme | `--tls internal` (Caddy kendi CA'sını üretir; tarayıcıya tanıtmanız gerekir) |
 
 Betik tekrar çalıştırılabilir; mevcut `.env` ve veriler korunur. **`.env` dosyasını güvenli bir yere yedekleyin:** `MASTER_KEY` kaybolursa kasadaki secret'lar bir daha açılamaz.
@@ -73,7 +74,7 @@ kubectl -n ailon-system exec deploy/ailon-api -- env ADMIN_DATABASE_URL=... AILO
 
 ```bash
 PUBLIC_KEY=release.pem ./load.sh /opt/ailon
-cd /opt/ailon && ./deploy/install.sh --no-build --tls internal --domain ailon.kurum.local --org "Kurum" --email ...
+cd /opt/ailon && ./deploy/install.sh --lang tr --no-build --tls internal --domain ailon.kurum.local --org "Kurum" --email ...
 ```
 
 Telegram gibi dış kanallar internetsiz ortamda çalışmaz.

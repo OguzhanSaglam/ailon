@@ -1,6 +1,6 @@
 """Kurulum ve demo verisi.
 
-    python -m ailon.seed bootstrap --org "Kurum" --slug kurum --email admin@kurum.local     ilk kurum ve yönetici
+    python -m ailon.seed bootstrap --org "Kurum" --slug kurum --email admin@kurum.local [--language en|tr]   ilk kurum ve yönetici
     python -m ailon.seed demo [--history]                                                   IT Service Desk demosu (API çalışıyor olmalı)
 
 Parola AILON_ADMIN_PASSWORD ortam değişkeninden okunur; yoksa üretilip bir kez yazdırılır.
@@ -16,8 +16,10 @@ from pathlib import Path
 import asyncpg
 import httpx
 
+from .core import i18n
 from .core.config import settings
 from .core.db import _init
+from .core.i18n import t as _t
 from .core.security import hash_password
 from .modules.organization import DEFAULT_ALERTS
 from .modules.tool_hub import upsert_tool
@@ -82,31 +84,33 @@ def password() -> str:
     pw = os.environ.get("AILON_ADMIN_PASSWORD")
     if not pw:
         pw = secrets.token_urlsafe(12)
-        print(f"Üretilen parola (bir kez gösterilir): {pw}")
+        print(f"Generated password (shown once): {pw}")
     if len(pw) < 12:
-        raise SystemExit("AILON_ADMIN_PASSWORD en az 12 karakter olmalı")
+        raise SystemExit("AILON_ADMIN_PASSWORD must be at least 12 characters")
     return pw
 
 
-async def bootstrap(org: str, slug: str, email: str, name: str, pw: str, platform_admin: bool = True):
+async def bootstrap(org: str, slug: str, email: str, name: str, pw: str, language: str = "", platform_admin: bool = True):
+    language = language or settings().default_language
+    i18n.use(language)
     conn = await asyncpg.connect(settings().admin_database_url)
     try:
         async with conn.transaction():
             oid = await conn.fetchval("SELECT id FROM organizations WHERE slug = $1", slug)
             if oid:
-                print(f"{slug} zaten var")
+                print(f"{slug} already exists")
                 return oid
-            oid = await conn.fetchval("INSERT INTO organizations (name, slug) VALUES ($1,$2) RETURNING id", org, slug)
-            uid = await conn.fetchval("INSERT INTO users (organization_id, email, display_name) VALUES ($1, lower($2), $3) RETURNING id", oid, email, name)
+            oid = await conn.fetchval("INSERT INTO organizations (name, slug, settings) VALUES ($1,$2,jsonb_build_object('language', $3::text)) RETURNING id", org, slug, language)
+            uid = await conn.fetchval("INSERT INTO users (organization_id, email, display_name) VALUES ($1, lower($2), $3) RETURNING id", oid, email, name or _t("Administrator"))
             await conn.execute("INSERT INTO user_credentials (user_id, password_hash) VALUES ($1,$2)", uid, hash_password(pw))
             await conn.execute("INSERT INTO user_roles (user_id, role_id) SELECT $1, id FROM roles WHERE organization_id IS NULL AND name = ANY($2::text[])", uid,
                                ["Organization Owner"] + (["Platform Administrator"] if platform_admin else []))
-            pid = await conn.fetchval("INSERT INTO projects (organization_id, name, slug) VALUES ($1,'Varsayılan proje','varsayilan') RETURNING id", oid)
-            await conn.executemany("INSERT INTO alert_rules (project_id, name, metric, threshold, window_minutes, severity) VALUES ($1,$2,$3,$4,$5,$6)", [(pid, *a) for a in DEFAULT_ALERTS])
+            pid = await conn.fetchval("INSERT INTO projects (organization_id, name, slug) VALUES ($1,$2,'default') RETURNING id", oid, _t("Default project"))
+            await conn.executemany("INSERT INTO alert_rules (project_id, name, metric, threshold, window_minutes, severity) VALUES ($1,$2,$3,$4,$5,$6)", [(pid, _t(title), *rest) for title, *rest in DEFAULT_ALERTS])
             await _init(conn)
             for d in CORE_TOOLS:
-                await upsert_tool(conn, pid, d)
-        print(f"Kurum oluşturuldu: {org} / {email}")
+                await upsert_tool(conn, pid, {**d, "description": _t(d["description"])})
+        print(f"Organization created: {org} / {email}")
         return oid
     finally:
         await conn.close()
@@ -114,7 +118,7 @@ async def bootstrap(org: str, slug: str, email: str, name: str, pw: str, platfor
 
 class Api:
     def __init__(self, base: str):
-        self.c = httpx.AsyncClient(base_url=base, timeout=30, trust_env=False)
+        self.c = httpx.AsyncClient(base_url=base, timeout=30, trust_env=False, headers={"Accept-Language": "tr"})  # demo verisi Türkçe
 
     async def call(self, method: str, path: str, ok=(200, 201, 202, 204), **kw):
         r = await self.c.request(method, path, **kw)
@@ -136,7 +140,7 @@ class Api:
 
 async def demo(base: str, llm: str, history: bool) -> None:
     pw = password()
-    await bootstrap("Örnek Holding", "ornek", "yonetici@ornek.com.tr", "Selin Aksoy", pw)
+    await bootstrap("Örnek Holding", "ornek", "yonetici@ornek.com.tr", "Selin Aksoy", pw, "tr")
     a = Api(base)
     await a.login("yonetici@ornek.com.tr", pw)
     if any(p["slug"] == "it-destek" for p in (await a.call("GET", "/projects"))["items"]):
@@ -241,14 +245,15 @@ def main() -> None:
     b = sub.add_parser("bootstrap")
     for f in ("--org", "--slug", "--email"):
         b.add_argument(f, required=True)
-    b.add_argument("--name", default="Yönetici")
+    b.add_argument("--name", default="")
+    b.add_argument("--language", choices=i18n.LANGUAGES, default="")
     d = sub.add_parser("demo")
     d.add_argument("--api", default="http://localhost:8000/api/v1")
     d.add_argument("--llm", default="http://localhost:9900/v1")
     d.add_argument("--history", action="store_true")
     x = ap.parse_args()
     if x.cmd == "bootstrap":
-        asyncio.run(bootstrap(x.org, x.slug, x.email, x.name, password()))
+        asyncio.run(bootstrap(x.org, x.slug, x.email, x.name, password(), x.language))
     else:
         asyncio.run(demo(x.api, x.llm, x.history))
 

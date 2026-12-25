@@ -5,6 +5,7 @@ import re
 from typing import Any
 
 from ..core.errors import invalid
+from ..core.i18n import t as _t
 
 _OPS = {ast.Eq: operator.eq, ast.NotEq: operator.ne, ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
         ast.In: lambda a, b: a in b, ast.NotIn: lambda a, b: a not in b}
@@ -29,7 +30,7 @@ def _ev(n: ast.AST, scope: dict) -> Any:
             if n.id in ("true", "false", "null"):
                 return {"true": True, "false": False, "null": None}[n.id]
             if n.id not in scope:
-                raise invalid(f"Koşulda bilinmeyen ad: {n.id}")
+                raise invalid(_t("Unknown name in condition: {}", n.id))
             return scope[n.id]
         case ast.Attribute():
             return _get(_ev(n.value, scope), n.attr)
@@ -57,23 +58,23 @@ def _ev(n: ast.AST, scope: dict) -> Any:
             return True
         case ast.Call(func=ast.Name(id=name)) if name in _FUNCS and not n.keywords:
             return _FUNCS[name](*[_ev(a, scope) for a in n.args])
-    raise invalid(f"Koşulda izin verilmeyen ifade: {type(n).__name__}")
+    raise invalid(_t("Expression not allowed in a condition: {}", type(n).__name__))
 
 
 def parse(expression: str) -> ast.Expression:
     if len(expression) > 500:
-        raise invalid("Koşul ifadesi çok uzun.")
+        raise invalid(_t("The condition is too long."))
     try:
         return ast.parse(expression.strip().replace("&&", " and ").replace("||", " or "), mode="eval")
     except SyntaxError as e:
-        raise invalid(f"Koşul okunamadı: {expression}") from e
+        raise invalid(_t("The condition could not be parsed: {}", expression)) from e
 
 
 def evaluate(expression: str, scope: dict) -> Any:
     try:
         return _ev(parse(expression), scope)
     except (TypeError, ValueError, RecursionError) as e:
-        raise invalid(f"Koşul değerlendirilemedi: {expression} ({e})") from e
+        raise invalid(_t("The condition could not be evaluated: {} ({})", expression, e)) from e
 
 
 _T = re.compile(r"\{\{\s*((?:(?!\}\}).)+?)\s*\}\}")

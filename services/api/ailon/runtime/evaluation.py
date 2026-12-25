@@ -1,5 +1,6 @@
 """Evaluation koşumu: her senaryo ilgili agent sürümüyle çalışır, kontroller belirlenimcidir ve sonuç sürüme bağlanır."""
 from ..core import db
+from ..core.i18n import t as _t
 from ..core.tracing import new_trace_id
 from .agent import TERMINAL, create_run
 from .text import fold
@@ -86,7 +87,7 @@ async def _finalize(conn, project, ev) -> None:
         await conn.execute("INSERT INTO evaluation_results (project_id, evaluation_id, case_id, agent_run_id, category, input, output, passed, checks, latency_ms) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
                            project, eid, r["case_id"], r["id"], r["category"], r["case_input"], output.get("content"), passed, checks, ms)
         if r["status"] not in TERMINAL:  # test koşumunda istenen onaylar kuyrukta kalmasın
-            await conn.execute("UPDATE approvals SET status = 'expired', decision_comment = 'Evaluation koşumu' WHERE agent_run_id = $1 AND status = 'pending'", r["id"])
+            await conn.execute("UPDATE approvals SET status = 'expired', decision_comment = $2 WHERE agent_run_id = $1 AND status = 'pending'", r["id"], _t("Evaluation run"))
             await conn.execute("UPDATE agent_runs SET status = 'cancelled', completed_at = NOW() WHERE id = $1", r["id"])
     allp = [p for ps in by_cat.values() for p in ps]
     prev = await conn.fetchrow("""SELECT e.metrics, v.version_number FROM evaluations e JOIN agent_versions v ON v.id = e.agent_version_id WHERE e.dataset_id = $1 AND e.agent_id = $2

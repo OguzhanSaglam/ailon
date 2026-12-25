@@ -9,6 +9,7 @@ from pydantic import Field
 from ..core import db, schemas
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import conflict, invalid, not_found
+from ..core.i18n import t as _t
 from ..runtime import workflow as engine
 from ..runtime.tools import nudge
 from .common import Body, Page, PageSize
@@ -56,9 +57,9 @@ async def _save(conn, p: Principal, wid: UUID, project_id: UUID, d: dict) -> int
             except ValueError:
                 ok = None
             if not ok:
-                raise invalid(f"{node['id']}: agent bu projede yok.", errors=[{"node": node["id"], "message": "agent bu projede yok"}])
+                raise invalid(_t("{}: the agent is not in this project.", node['id']), errors=[{"node": node["id"], "message": _t("the agent is not in this project")}])
         if node["type"] == "tool" and not await conn.fetchval("SELECT 1 FROM tools WHERE name = $1 AND project_id = $2", node["tool_name"], project_id):
-            raise invalid(f"{node['id']}: tool bu projede yok.", errors=[{"node": node["id"], "message": "tool bu projede yok"}])
+            raise invalid(_t("{}: the tool is not in this project.", node['id']), errors=[{"node": node["id"], "message": _t("the tool is not in this project")}])
     await conn.execute("INSERT INTO workflow_versions (workflow_id, version, definition, checksum, created_by) VALUES ($1,$2,$3,$4,$5)", wid, n, d, schemas.checksum(d), p.user_id)
     await conn.execute("UPDATE workflows SET definition = $2, version = $3, name = $4 WHERE id = $1", wid, d, n, d["name"])
     return n
@@ -109,11 +110,11 @@ async def get_version(workflow_id: UUID, version: int, p: Principal = Auth):
         await owned(conn, p, "workflows", workflow_id, "read", "Workflow")
         v = await conn.fetchrow("SELECT version, definition, checksum, created_at FROM workflow_versions WHERE workflow_id = $1 AND version = $2", workflow_id, version)
     if not v:
-        raise not_found("Sürüm")
+        raise not_found("Version")
     return dict(v)
 
 
-@router.patch("/workflows/{workflow_id}", summary="Kaydet: tanım değişirse yeni sürüm oluşur")
+@router.patch("/workflows/{workflow_id}", summary="Save; creates a new version if the definition changed")
 async def patch(workflow_id: UUID, body: WorkflowPatch, p: Principal = Auth):
     async with p.tx() as conn:
         w = await owned(conn, p, "workflows", workflow_id, "agents:write", "Workflow")
@@ -123,19 +124,19 @@ async def patch(workflow_id: UUID, body: WorkflowPatch, p: Principal = Auth):
         if body.status:
             p.require("agents:deploy", w["project_id"])
             if body.status == "active" and not w["published_version"]:
-                raise conflict("Önce bir sürüm yayınlayın.")
+                raise conflict(_t("Publish a version first."))
         await db.patch(conn, "workflows", workflow_id, {k: v for k, v in (("description", body.description), ("status", body.status)) if v is not None})
         await p.audit(conn, "workflow.updated", "workflow", workflow_id, w["project_id"], version=version, status=body.status)
     return {"id": workflow_id, "version": version}
 
 
-@router.post("/workflows/{workflow_id}/publish", summary="Sürüm yayınla; eski sürüm verilirse geri alma olur")
+@router.post("/workflows/{workflow_id}/publish", summary="Publish a version; giving an older version rolls back")
 async def publish(workflow_id: UUID, body: Publish | None = None, p: Principal = Auth):
     async with p.tx() as conn:
         w = await owned(conn, p, "workflows", workflow_id, "agents:deploy", "Workflow")
         v = (body.version if body else None) or w["version"]
         if not await conn.fetchval("SELECT 1 FROM workflow_versions WHERE workflow_id = $1 AND version = $2", workflow_id, v):
-            raise not_found("Sürüm")
+            raise not_found("Version")
         await conn.execute("UPDATE workflows SET published_version = $2, status = 'active' WHERE id = $1", workflow_id, v)
         await p.audit(conn, "workflow.published", "workflow", workflow_id, w["project_id"], version=v, previous=w["published_version"])
     return {"id": workflow_id, "published_version": v, "status": "active"}
@@ -148,9 +149,9 @@ async def run(workflow_id: UUID, body: RunBody | None = None, p: Principal = Aut
         w = await owned(conn, p, "workflows", workflow_id, "tools:execute", "Workflow")
         v = b.version or w["published_version"] or (w["version"] if b.step_mode else None)
         if not v:
-            raise conflict("Yayınlanmış sürüm yok. Denemek için version belirtin.")
+            raise conflict(_t("There is no published version. Set version to try one."))
         if not await conn.fetchval("SELECT 1 FROM workflow_versions WHERE workflow_id = $1 AND version = $2", workflow_id, v):
-            raise not_found("Sürüm")
+            raise not_found("Version")
         out = await engine.start(conn, org_id=p.org_id, project_id=w["project_id"], workflow=w, version=v, input_=b.input, step_mode=b.step_mode)
         await p.audit(conn, "workflow.run_started", "workflow_run", out["run_id"], w["project_id"], version=v)
     await nudge("workflow_run")
@@ -179,12 +180,12 @@ async def get_run(run_id: UUID, p: Principal = Auth):
     return r
 
 
-@router.post("/workflow-runs/{run_id}/step", status_code=202, summary="Adım modunda sonraki node'ları çalıştır")
+@router.post("/workflow-runs/{run_id}/step", status_code=202, summary="Run the next nodes in step mode")
 async def step(run_id: UUID, resume: bool = False, p: Principal = Auth):
     async with p.tx() as conn:
         r = await owned(conn, p, "workflow_runs", run_id, "tools:execute", "Workflow run")
         if not r["step_mode"] or r["status"] != "waiting":
-            raise conflict("Run adım bekleme durumunda değil.")
+            raise conflict(_t("The run is not waiting for a step."))
         if resume:
             await conn.execute("UPDATE workflow_runs SET step_mode = FALSE WHERE id = $1", run_id)
         await engine.wake(conn, p.org_id, r["project_id"], run_id)
@@ -197,7 +198,7 @@ async def cancel(run_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
         r = await owned(conn, p, "workflow_runs", run_id, "tools:execute", "Workflow run")
         if r["status"] in ("completed", "failed", "cancelled", "timed_out"):
-            raise conflict("Run zaten bitmiş.")
+            raise conflict(_t("The run has already finished."))
         await conn.execute("UPDATE workflow_runs SET status = 'cancelled', completed_at = NOW() WHERE id = $1", run_id)
         await conn.execute("UPDATE approvals SET status = 'expired', decided_at = NOW(), decision_comment = 'Workflow iptal edildi' WHERE workflow_run_id = $1 AND status = 'pending'", run_id)
         await conn.execute("UPDATE agent_runs SET status = 'cancelled', completed_at = NOW() WHERE workflow_run_id = $1 AND status IN ('queued','running','waiting')", run_id)
@@ -205,12 +206,12 @@ async def cancel(run_id: UUID, p: Principal = Auth):
     return {"run_id": run_id, "status": "cancelled"}
 
 
-@router.post("/workflows/{workflow_id}/triggers", status_code=201, summary="Zamanlama (cron, UTC) veya olay tetikleyicisi")
+@router.post("/workflows/{workflow_id}/triggers", status_code=201, summary="Schedule (cron, UTC) or event trigger")
 async def add_trigger(workflow_id: UUID, body: TriggerCreate, p: Principal = Auth):
     if body.kind == "schedule" and not (body.cron and len(body.cron.split()) == 5 and croniter.is_valid(body.cron)):
-        raise invalid("Geçerli bir 5 alanlı cron ifadesi girin.")
+        raise invalid(_t("Enter a valid 5-field cron expression."))
     if body.kind == "event" and not body.event_type:
-        raise invalid("event_type gerekli.")
+        raise invalid(_t("event_type is required."))
     async with p.tx() as conn:
         w = await owned(conn, p, "workflows", workflow_id, "agents:deploy", "Workflow")
         tid = await conn.fetchval("INSERT INTO workflow_triggers (project_id, workflow_id, kind, cron, event_type, input) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id", w["project_id"], workflow_id, body.kind, body.cron, body.event_type, body.input)
@@ -223,4 +224,4 @@ async def delete_trigger(workflow_id: UUID, trigger_id: UUID, p: Principal = Aut
     async with p.tx() as conn:
         await owned(conn, p, "workflows", workflow_id, "agents:deploy", "Workflow")
         if not await conn.fetchval("DELETE FROM workflow_triggers WHERE id = $1 AND workflow_id = $2 RETURNING 1", trigger_id, workflow_id):
-            raise not_found("Tetikleyici")
+            raise not_found("Trigger")

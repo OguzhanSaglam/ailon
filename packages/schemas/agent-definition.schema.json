@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ailon.dev/schemas/agent-definition.schema.json",
   "title": "AILON Agent Definition",
-  "description": "Immutable agent sürüm tanımı. Her sürüm bu şema ile doğrulanır; checksum SHA-256(definition).",
+  "description": "Immutable agent version definition. Every version is validated against this schema; checksum is SHA-256(definition).",
   "type": "object",
   "required": ["name", "agent_type", "instructions", "model", "limits"],
   "additionalProperties": false,
@@ -49,7 +49,7 @@
     "tools": {
       "type": "array",
       "items": { "type": "string" },
-      "description": "Allowlist: agent yalnızca buradaki tool'ları çağırabilir."
+      "description": "Allowlist: the agent can only call the tools listed here."
     },
     "knowledge_bases": { "type": "array", "items": { "type": "string" } },
     "channels": { "type": "array", "items": { "type": "string" } },
@@ -64,7 +64,7 @@
     },
     "policy": {
       "type": "object",
-      "description": "bkz. policy-profile.schema.json — güvenlik kontrolleri prompt'ta değil burada ve backend'de uygulanır.",
+      "description": "See policy-profile.schema.json. Security controls are enforced here and in the backend, not in the prompt.",
       "additionalProperties": false,
       "properties": {
         "external_network": { "type": "boolean", "default": false },

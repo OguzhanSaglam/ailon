@@ -7,6 +7,7 @@ from html.parser import HTMLParser
 
 from ..core import db, storage
 from ..core.audit import audit, emit
+from ..core.i18n import t as _t
 from . import models
 from .text import chunk, fold, injection_suspected
 
@@ -102,7 +103,7 @@ async def process(job: dict) -> None:
         size = doc["settings"].get("chunk_size", 900)
         parts = [(c, meta) for text, meta in sections for c in chunk(normalize(text), size)]
         if not parts:
-            raise ValueError("Dosyadan metin çıkarılamadı (taranmış belge olabilir).")
+            raise ValueError(_t("No text could be extracted from the file (it may be a scanned document)."))
         await status("embedding")
         model, vecs = await models.embed(org, project, doc["settings"], [c for c, _ in parts])
     except Exception as e:

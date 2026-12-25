@@ -8,7 +8,7 @@ x-app: &app
   env_file: [.env]
   environment: &app-env
     ENV: production
-    DATABASE_URL: postgresql://ailon_app:${APP_DB_PASSWORD:?.env eksik, deploy/install.sh çalıştırın}@postgres:5432/ailon
+    DATABASE_URL: postgresql://ailon_app:${APP_DB_PASSWORD:?.env is missing, run deploy/install.sh}@postgres:5432/ailon
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     NATS_URL: nats://ailon:${NATS_PASSWORD}@nats:4222
     STORAGE_BACKEND: s3

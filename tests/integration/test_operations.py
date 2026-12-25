@@ -38,12 +38,12 @@ def test_ac12_backup_and_restore(wa, tmp_path):
     assert keys and all((tmp_path / "f" / k).is_file() for k in keys)
     # geri yüklenen sistem migration açısından günceldir
     r = subprocess.run(["python", "-m", "ailon.core.migrate"], cwd=ROOT / "services/api", env={**ENV, "ADMIN_DATABASE_URL": f"{ADMIN}/{target}", "DATABASE_URL": app}, capture_output=True, text=True, check=True)
-    assert "güncel" in r.stdout
+    assert "up to date" in r.stdout
     with open(Path(out) / "db.dump", "r+b") as f:
         f.seek(100)
         f.write(b"bozuk")
     r = subprocess.run([ROOT / "deploy/restore.sh", out, "--yes"], env=env, capture_output=True, text=True)
-    assert r.returncode == 1 and "bozuk" in r.stderr
+    assert r.returncode == 1 and "damaged" in r.stderr
     pg.run(f"{ADMIN}/postgres", f"DROP DATABASE {target} WITH (FORCE)")
 
 
@@ -67,7 +67,7 @@ def test_ac14_airgap_bundle(tmp_path):
     with open(out / "ailon.tar", "ab") as f:
         f.write(b"x")
     r = subprocess.run([out / "load.sh", tmp_path / "hedef2"], env=env, capture_output=True, text=True)
-    assert r.returncode == 1 and "değiştirilmiş" in r.stderr
+    assert r.returncode == 1 and "has been changed" in r.stderr
     subprocess.run(["docker", "rmi", image], capture_output=True)
 
 

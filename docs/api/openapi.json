@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "AILON API",
-  "description": "Enterprise Agentic AI Operations Platform. Hata biçimi: {error: {code, message, request_id, details}}.",
+  "description": "Enterprise Agentic AI Operations Platform. Error format: {error: {code, message, request_id, details}}. Messages follow Accept-Language (en, tr).",
   "version": "1.0.0"
  },
  "paths": {
@@ -11,7 +11,7 @@
     "tags": [
      "Identity"
     ],
-    "summary": "E-posta ve parola ile oturum aç",
+    "summary": "Sign in with email and password",
     "operationId": "login_api_v1_auth_login_post",
     "requestBody": {
      "content": {
@@ -83,7 +83,7 @@
     "tags": [
      "Identity"
     ],
-    "summary": "SSO oturumu başlat (OIDC authorization code + PKCE)",
+    "summary": "Start an SSO session (OIDC authorization code + PKCE)",
     "operationId": "sso_start_api_v1_auth_sso_get",
     "responses": {
      "200": {
@@ -409,7 +409,7 @@
     "tags": [
      "Identity"
     ],
-    "summary": "API anahtarı oluştur; değer yalnızca bir kez gösterilir",
+    "summary": "Create an API key; its value is shown only once",
     "operationId": "create_api_key_api_v1_api_keys_post",
     "requestBody": {
      "content": {
@@ -484,7 +484,7 @@
     "tags": [
      "Identity"
     ],
-    "summary": "Secret adları (değerler hiçbir zaman dönmez)",
+    "summary": "Secret names (values are never returned)",
     "operationId": "list_secrets_api_v1_secrets_get",
     "responses": {
      "200": {
@@ -813,7 +813,7 @@
     "tags": [
      "Agents"
     ],
-    "summary": "Agent oluştur",
+    "summary": "Create an agent",
     "operationId": "create_agent_api_v1_projects__project_id__agents_post",
     "parameters": [
      {
@@ -1006,7 +1006,7 @@
     "tags": [
      "Agents"
     ],
-    "summary": "Agent güncelle: yeni sürüm oluşturur",
+    "summary": "Update an agent; creates a new version",
     "operationId": "patch_agent_api_v1_agents__agent_id__patch",
     "parameters": [
      {
@@ -1181,7 +1181,7 @@
     "tags": [
      "Agents"
     ],
-    "summary": "Yayındaki agent'ı duraklat veya sürdür",
+    "summary": "Pause or resume a published agent",
     "operationId": "set_status_api_v1_agents__agent_id__status_post",
     "parameters": [
      {
@@ -1347,7 +1347,7 @@
     "tags": [
      "Agents"
     ],
-    "summary": "Dışa aktarılmış tanımı al; provider ve bilgi tabanı bu projeye eşlenir",
+    "summary": "Import an exported definition; provider and knowledge bases are mapped to this project",
     "operationId": "import_agent_api_v1_projects__project_id__agents_import_post",
     "parameters": [
      {
@@ -1398,7 +1398,7 @@
     "tags": [
      "Deployments"
     ],
-    "summary": "Agent yayınla (asenkron)",
+    "summary": "Publish an agent (asynchronous)",
     "operationId": "deploy_api_v1_agents__agent_id__deployments_post",
     "parameters": [
      {
@@ -1561,7 +1561,7 @@
     "tags": [
      "Deployments"
     ],
-    "summary": "Bu deployment'tan önceki sürüme dön",
+    "summary": "Roll back to the version before this deployment",
     "operationId": "rollback_api_v1_deployments__deployment_id__rollback_post",
     "parameters": [
      {
@@ -1602,7 +1602,7 @@
     "tags": [
      "Runs"
     ],
-    "summary": "Agent çalıştır; yanıt stream_url üzerinden SSE ile akar",
+    "summary": "Run an agent; the answer streams over SSE from stream_url",
     "operationId": "create_api_v1_agents__agent_id__runs_post",
     "parameters": [
      {
@@ -1670,7 +1670,7 @@
     "tags": [
      "Runs"
     ],
-    "summary": "Run listesi",
+    "summary": "List runs",
     "operationId": "runs_api_v1_runs_get",
     "parameters": [
      {
@@ -1815,7 +1815,7 @@
     "tags": [
      "Runs"
     ],
-    "summary": "SSE akışı",
+    "summary": "SSE stream",
     "operationId": "events_api_v1_runs__run_id__events_get",
     "parameters": [
      {
@@ -2411,7 +2411,7 @@
     "tags": [
      "Tools"
     ],
-    "summary": "Tool çalıştır; aynı policy hattından geçer, kritik işlemde onay kaydı açar",
+    "summary": "Execute a tool; goes through the same policy pipeline and opens an approval for critical actions",
     "operationId": "execute_api_v1_tools__tool_id__execute_post",
     "parameters": [
      {
@@ -2462,7 +2462,7 @@
     "tags": [
      "Tools"
     ],
-    "summary": "MCP sunucusundaki tool'ları listele",
+    "summary": "List the tools on an MCP server",
     "operationId": "discover_api_v1_tools_mcp_discover_post",
     "requestBody": {
      "content": {
@@ -2671,7 +2671,7 @@
     "tags": [
      "Channels"
     ],
-    "summary": "Kanaldan ChannelMessage al",
+    "summary": "Receive a ChannelMessage from a channel",
     "operationId": "channel_message_api_v1_channels__channel_id__messages_post",
     "parameters": [
      {
@@ -2739,7 +2739,7 @@
     "tags": [
      "Conversations"
     ],
-    "summary": "Konsoldan konuşma başlat",
+    "summary": "Start a conversation from the console",
     "operationId": "create_conversation_api_v1_conversations_post",
     "requestBody": {
      "required": true,
@@ -3020,7 +3020,7 @@
     "tags": [
      "Conversations"
     ],
-    "summary": "Konuşmayı ve mesajlarını kalıcı olarak sil",
+    "summary": "Permanently delete the conversation and its messages",
     "operationId": "delete_conversation_api_v1_conversations__conversation_id__delete",
     "parameters": [
      {
@@ -3180,7 +3180,7 @@
     "tags": [
      "Conversations"
     ],
-    "summary": "İnsan temsilciye devir",
+    "summary": "Hand over to a human agent",
     "operationId": "handoff_api_v1_conversations__conversation_id__handoff_post",
     "parameters": [
      {
@@ -3238,7 +3238,7 @@
     "tags": [
      "Conversations"
     ],
-    "summary": "Konuşmayı agent'ın modeliyle özetle",
+    "summary": "Summarize the conversation with the agent's model",
     "operationId": "summarize_api_v1_conversations__conversation_id__summary_post",
     "parameters": [
      {
@@ -3441,7 +3441,7 @@
     "tags": [
      "Knowledge"
     ],
-    "summary": "Doküman yükle (işleme worker'da)",
+    "summary": "Upload a document (processed by a worker)",
     "operationId": "upload_api_v1_knowledge_bases__kb_id__documents_post",
     "parameters": [
      {
@@ -3651,7 +3651,7 @@
     "tags": [
      "Knowledge"
     ],
-    "summary": "Retrieval denemesi",
+    "summary": "Try retrieval",
     "operationId": "search_api_v1_knowledge_bases__kb_id__search_post",
     "parameters": [
      {
@@ -4117,7 +4117,7 @@
     "tags": [
      "Workflows"
     ],
-    "summary": "Kaydet: tanım değişirse yeni sürüm oluşur",
+    "summary": "Save; creates a new version if the definition changed",
     "operationId": "patch_api_v1_workflows__workflow_id__patch",
     "parameters": [
      {
@@ -4218,7 +4218,7 @@
     "tags": [
      "Workflows"
     ],
-    "summary": "Sürüm yayınla; eski sürüm verilirse geri alma olur",
+    "summary": "Publish a version; giving an older version rolls back",
     "operationId": "publish_api_v1_workflows__workflow_id__publish_post",
     "parameters": [
      {
@@ -4479,7 +4479,7 @@
     "tags": [
      "Workflows"
     ],
-    "summary": "Adım modunda sonraki node'ları çalıştır",
+    "summary": "Run the next nodes in step mode",
     "operationId": "step_api_v1_workflow_runs__run_id__step_post",
     "parameters": [
      {
@@ -4571,7 +4571,7 @@
     "tags": [
      "Workflows"
     ],
-    "summary": "Zamanlama (cron, UTC) veya olay tetikleyicisi",
+    "summary": "Schedule (cron, UTC) or event trigger",
     "operationId": "add_trigger_api_v1_workflows__workflow_id__triggers_post",
     "parameters": [
      {
@@ -4755,7 +4755,7 @@
     "tags": [
      "Approvals"
     ],
-    "summary": "Onay veya red; karar veren ve zamanı audit'e yazılır",
+    "summary": "Approve or reject; who decided and when is written to the audit log",
     "operationId": "decide_api_v1_approvals__approval_id__decision_post",
     "parameters": [
      {
@@ -4852,7 +4852,7 @@
     "tags": [
      "Governance"
     ],
-    "summary": "Agent veya proje politikasını yaz",
+    "summary": "Write an agent or project policy",
     "operationId": "put_policy_api_v1_policies_put",
     "requestBody": {
      "required": true,
@@ -5063,7 +5063,7 @@
     "tags": [
      "Governance"
     ],
-    "summary": "CSV dışa aktarma",
+    "summary": "Export as CSV",
     "operationId": "audit_export_api_v1_audit_logs_export_get",
     "parameters": [
      {
@@ -5649,7 +5649,7 @@
     "tags": [
      "Evaluations"
     ],
-    "summary": "Canlı bir çalışmayı test senaryosuna çevir",
+    "summary": "Turn a live run into a test case",
     "operationId": "from_run_api_v1_evaluations_datasets__dataset_id__from_run__run_id__post",
     "parameters": [
      {
@@ -5866,7 +5866,7 @@
     "tags": [
      "Traces"
     ],
-    "summary": "Dashboard: sayaçlar, zaman serisi, dağılımlar",
+    "summary": "Dashboard: counters, time series, distributions",
     "operationId": "overview_api_v1_metrics_overview_get",
     "parameters": [
      {
@@ -5929,7 +5929,7 @@
     "tags": [
      "Traces"
     ],
-    "summary": "Trace listesi",
+    "summary": "List traces",
     "operationId": "traces_api_v1_traces_get",
     "parameters": [
      {
@@ -6049,7 +6049,7 @@
     "tags": [
      "Traces"
     ],
-    "summary": "Trace detayı (span ağacı; hassas alanlar maskeli)",
+    "summary": "Trace details (span tree; sensitive fields masked)",
     "operationId": "trace_api_v1_traces__trace_id__get",
     "parameters": [
      {
@@ -6089,7 +6089,7 @@
     "tags": [
      "Traces"
     ],
-    "summary": "Son olaylar",
+    "summary": "Recent events",
     "operationId": "events_api_v1_events_get",
     "parameters": [
      {
@@ -6340,7 +6340,7 @@
      "Traces",
      "Infrastructure"
     ],
-    "summary": "Worker, kuyruk ve GPU durumu",
+    "summary": "Worker, queue and GPU status",
     "operationId": "infrastructure_api_v1_infrastructure_get",
     "responses": {
      "200": {
@@ -6359,7 +6359,7 @@
     "tags": [
      "Channels"
     ],
-    "summary": "Widget oturumu aç",
+    "summary": "Open a widget session",
     "operationId": "widget_session_api_v1_public_widget__key__session_post",
     "parameters": [
      {
@@ -8380,6 +8380,22 @@
        }
       ],
       "title": "Retention Days"
+     },
+     "language": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "en",
+         "tr"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Language",
+      "description": "Language of agent platform messages, alerts and notifications"
      }
     },
     "additionalProperties": false,
@@ -8465,7 +8481,7 @@
        "human"
       ],
       "title": "Sender",
-      "description": "user: agent yanıtlar. human: temsilci yanıtı olarak kanala gider.",
+      "description": "user: the agent answers. human: sent to the channel as a staff reply.",
       "default": "user"
      }
     },

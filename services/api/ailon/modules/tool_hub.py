@@ -2,12 +2,14 @@
 from uuid import UUID, uuid4
 
 import asyncpg
+import httpx
 from fastapi import APIRouter
 from pydantic import Field
 
 from ..core import db, schemas
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import AppError, conflict, invalid
+from ..core.i18n import t as _t
 from ..core.secretstore import check_reference, resolve
 from ..runtime.builtin_tools import HANDLERS, ToolContext, ToolFailure
 from ..runtime.tools import invoke, mcp_request
@@ -37,17 +39,17 @@ def check_definition(d: dict) -> dict:
     schemas.check_schema(d["input_schema"])
     kind, c = d.get("tool_type", "function"), d.get("connection", {})
     if kind == "function" and c.get("handler", d["name"]) not in HANDLERS:
-        raise invalid(f"Kayıtlı handler yok: {c.get('handler', d['name'])}", handlers=sorted(HANDLERS))
+        raise invalid(_t("No registered handler: {}", c.get('handler', d['name'])), handlers=sorted(HANDLERS))
     if kind in ("api", "mcp"):
         if not c.get("url"):
-            raise invalid("connection.url gerekli.")
+            raise invalid(_t("connection.url is required."))
         check_endpoint(c["url"].replace("{", "").replace("}", ""))
         if "{" in c["url"].split("/", 3)[2]:
-            raise invalid("Host adı şablon içeremez.")
+            raise invalid(_t("The host name cannot contain a template."))
     if kind in ("database", "code"):
-        raise invalid(f"'{kind}' türü bu sürümde desteklenmiyor. Kod çalıştırma ayrı bir sandbox, veritabanı erişimi ise parametreli bir API gerektirir.")
+        raise invalid(_t("The '{}' type is not supported in this version. Running code needs a separate sandbox, and database access needs a parameterized API.", kind))
     if any(h.lower() in ("authorization", "x-api-key", "cookie") for h in c.get("headers", {})):
-        raise invalid("Kimlik bilgisi header'a yazılmaz; secret_reference kullanın.")
+        raise invalid(_t("Do not put credentials in headers; use secret_reference."))
     check_reference(d.get("secret_reference"))
     return d
 
@@ -82,7 +84,7 @@ async def create_tool(body: ToolCreate, p: Principal = Auth):
             async with conn.transaction():
                 tid = await upsert_tool(conn, body.project_id, d)
         except asyncpg.UniqueViolationError as e:
-            raise conflict("Bu adda bir tool zaten var.") from e
+            raise conflict(_t("A tool with this name already exists.")) from e
         await p.audit(conn, "tool.created", "tool", tid, body.project_id, name=d["name"], tool_type=d.get("tool_type", "function"))
     return {"id": tid, "name": d["name"]}
 
@@ -93,7 +95,7 @@ async def update_tool(tool_id: UUID, body: ToolCreate, p: Principal = Auth):
     async with p.tx() as conn:
         t = await owned(conn, p, "tools", tool_id, "tools:write", "Tool")
         if t["name"] != d["name"]:
-            raise invalid("Tool adı değiştirilemez; agent tanımları bu ada bağlıdır.")
+            raise invalid(_t("A tool cannot be renamed; agent definitions depend on its name."))
         # Onay zorunluluğunu kaldırmak politika yetkisi ister
         if t["approval_required"] and not d.get("approval_required", False):
             p.require("policies:write", t["project_id"])
@@ -111,19 +113,19 @@ async def tool_status(tool_id: UUID, body: StatusBody, p: Principal = Auth):
     return {"id": tool_id, "status": body.status}
 
 
-@router.post("/{tool_id}/execute", summary="Tool çalıştır; aynı policy hattından geçer, kritik işlemde onay kaydı açar")
+@router.post("/{tool_id}/execute", summary="Execute a tool; goes through the same policy pipeline and opens an approval for critical actions")
 async def execute(tool_id: UUID, body: ExecuteBody, p: Principal = Auth):
     async with p.tx() as conn:
         t = await owned(conn, p, "tools", tool_id, "tools:execute", "Tool")
         run = await owned(conn, p, "agent_runs", body.agent_run_id, "tools:execute", "Run")
         if run["project_id"] != t["project_id"]:
-            raise AppError("TENANT_ACCESS_DENIED", "Run ve tool aynı projede olmalı.", 403)
+            raise AppError("TENANT_ACCESS_DENIED", _t("The run and the tool must be in the same project."), 403)
         d = await conn.fetchval("SELECT definition FROM agent_versions WHERE id = $1", run["agent_version_id"])
     ctx = ToolContext(org_id=p.org_id, project_id=t["project_id"], agent_id=run["agent_id"], run_id=run["id"], conversation_id=run["conversation_id"], user_id=p.user_id,
                       allowlist=d.get("tools", []), agent_policy=d.get("policy", {}), knowledge_bases=[UUID(k) for k in d.get("knowledge_bases", [])])
     out = await invoke(ctx, t["name"], body.input, f"manual:{body.idempotency_key or uuid4()}")
     if out.status == "waiting_approval":
-        raise AppError("APPROVAL_REQUIRED", "İşlem insan onayı bekliyor.", 202, {"approval_id": str(out.approval_id), "execution_id": str(out.execution_id)})
+        raise AppError("APPROVAL_REQUIRED", _t("The action is waiting for human approval."), 202, {"approval_id": str(out.approval_id), "execution_id": str(out.execution_id)})
     if out.status != "completed":
         raise AppError(out.code, out.message, {"denied": 403, "timed_out": 504}.get(out.status, 502) if out.code != "RATE_LIMIT_EXCEEDED" else 429, {"execution_id": str(out.execution_id or "")})
     return {"execution_id": out.execution_id, "status": out.status, "output": out.output}
@@ -135,7 +137,7 @@ class McpDiscover(Body):
     secret_reference: str | None = None
 
 
-@router.post("/mcp/discover", summary="MCP sunucusundaki tool'ları listele")
+@router.post("/mcp/discover", summary="List the tools on an MCP server")
 async def discover(body: McpDiscover, p: Principal = Auth):
     check_reference(body.secret_reference)
     async with p.tx(body.project_id) as conn:
@@ -145,4 +147,6 @@ async def discover(body: McpDiscover, p: Principal = Auth):
         r = await mcp_request(body.url, "tools/list", {}, allow_external=p.can("policies:write", body.project_id), token=token)
     except ToolFailure as e:
         raise AppError("TOOL_EXECUTION_FAILED", str(e), 502) from e
+    except (httpx.HTTPError, ValueError) as e:
+        raise AppError("TOOL_EXECUTION_FAILED", _t("The MCP server could not be reached or gave an unreadable answer."), 502) from e
     return {"tools": [{"name": t["name"], "description": t.get("description", ""), "input_schema": t.get("inputSchema", {"type": "object"})} for t in r.get("tools", [])]}

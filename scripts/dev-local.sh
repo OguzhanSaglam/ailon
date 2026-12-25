@@ -15,5 +15,5 @@ case "${1:-start}" in
     (cd services/api && exec python -m ailon.workers.main) >"$RUN/worker.log" 2>&1 & echo $! >"$RUN/worker.pid"
     for _ in $(seq 60); do curl -fsS localhost:8000/readyz >/dev/null 2>&1 && curl -fsS localhost:9900/v1/models >/dev/null 2>&1 && break; sleep 0.25; done
     curl -fsS localhost:8000/readyz; echo ;;
-  *) echo "kullanım: $0 [start|stop]"; exit 1 ;;
+  *) echo "usage: $0 [start|stop]"; exit 1 ;;
 esac

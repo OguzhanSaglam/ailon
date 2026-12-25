@@ -2,7 +2,7 @@
 
     from ailon_sdk import Ailon
     ailon = Ailon("https://ailon.kurum.com", api_key="ailon_...")
-    print(ailon.agents.run(agent_id, "Sunucuma erişemiyorum")["output"]["content"])
+    print(ailon.agents.run(agent_id, "I can't reach my server")["output"]["content"])
 """
 import hashlib
 import hmac
@@ -57,14 +57,14 @@ class Agents:
         return self.c.post(f"/projects/{project_id}/agents", definition)
 
     def update(self, agent_id: str, **changes: Any) -> dict:
-        """Yeni sürüm oluşturur; yayındaki sürüm değişmez."""
+        """Creates a new version; the published version does not change."""
         return self.c.request("PATCH", f"/agents/{agent_id}", json=changes)
 
     def export(self, agent_id: str, version: int | None = None) -> dict:
         return self.c.get(f"/agents/{agent_id}/export", version=version)
 
     def deploy(self, agent_id: str, version: int, environment: str = "production", timeout: float = 60, **options: Any) -> dict:
-        """Yayınlar ve ön kontrollerin sonucunu bekler."""
+        """Publishes and waits for the pre-flight checks."""
         d = self.c.post(f"/agents/{agent_id}/deployments", {"version": version, "environment": environment, **options})
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -74,14 +74,14 @@ class Agents:
             if r["status"] == "failed":
                 raise AilonError(409, "DEPLOYMENT_FAILED", json.dumps([c for c in r["runtime_config"]["checks"] if not c["ok"]], ensure_ascii=False))
             time.sleep(0.3)
-        raise TimeoutError("yayın tamamlanmadı")
+        raise TimeoutError("the deployment did not finish in time")
 
     def start(self, agent_id: str, text: str, *, conversation_id: str | None = None, metadata: dict | None = None, idempotency_key: str | None = None) -> dict:
         return self.c.post(f"/agents/{agent_id}/runs", {"input": {"type": "text", "content": text}, "conversation_id": conversation_id, "metadata": metadata or {}},
                            headers={"Idempotency-Key": idempotency_key} if idempotency_key else {})
 
     def stream(self, agent_id: str, text: str, **kw: Any) -> Iterator[dict]:
-        """{"event", "data"} olayları. Bağlantı koparsa kaldığı yerden sürer. Onay beklerken akış açık kalır."""
+        """{"event", "data"} events. Resumes where it left off if the connection drops. The stream stays open while waiting for approval."""
         yield from self.events(self.start(agent_id, text, **kw)["run_id"])
 
     def events(self, run_id: str) -> Iterator[dict]:
@@ -108,10 +108,10 @@ class Agents:
                 pass
             failures += 1
             time.sleep(min(5, 0.5 * 2**failures))
-        raise AilonError(0, "STREAM_LOST", "Olay akışı sürdürülemedi.")
+        raise AilonError(0, "STREAM_LOST", "The event stream could not be resumed.")
 
     def run(self, agent_id: str, text: str, **kw: Any) -> dict:
-        """Çalıştırır ve sonucu bekler."""
+        """Runs the agent and waits for the result."""
         run_id = self.start(agent_id, text, **kw)["run_id"]
         for _ in self.events(run_id):
             pass
@@ -148,7 +148,7 @@ class Knowledge:
 
 
 def verify_webhook(secret: str, signature: str, body: bytes, tolerance: int = 300) -> bool:
-    """X-AILON-Signature doğrulaması. body ham istek gövdesi olmalı."""
+    """Verifies X-AILON-Signature. body must be the raw request body."""
     try:
         parts = dict(p.split("=", 1) for p in signature.split(","))
         ts = int(parts["t"])

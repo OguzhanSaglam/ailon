@@ -4,18 +4,21 @@ export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details: Record<string, any> = {}) { super(message); }
 }
 
+/** Seçili arayüz dili; sunucu mesajları da bu dilde gelir. */
+const uiLang = () => (typeof document !== "undefined" && document.documentElement.lang === "en" ? "en" : "tr");
+
 export async function api<T = any>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   const form = body instanceof FormData;
   const r = await fetch(`/api/v1${path}`, {
     method, credentials: "same-origin",
-    headers: { "X-AILON-Client": "console", ...(body !== undefined && !form ? { "Content-Type": "application/json" } : {}), ...headers },
+    headers: { "X-AILON-Client": "console", "Accept-Language": uiLang(), ...(body !== undefined && !form ? { "Content-Type": "application/json" } : {}), ...headers },
     body: body === undefined ? undefined : form ? (body as FormData) : JSON.stringify(body),
   });
   if (r.status === 204) return undefined as T;
   const data = await r.json().catch(() => null);
   if (!r.ok || data?.error) {
     if (r.status === 401 && !path.startsWith("/auth/") && typeof window !== "undefined") window.location.href = "/login";
-    throw new ApiError(r.status, data?.error?.code ?? "NETWORK", data?.error?.message ?? "Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin.", data?.error?.details);
+    throw new ApiError(r.status, data?.error?.code ?? "NETWORK", data?.error?.message ?? (uiLang() === "tr" ? "Sunucuya ulaşılamadı. Bağlantıyı kontrol edip yeniden deneyin." : "The server could not be reached. Check your connection and try again."), data?.error?.details);
   }
   return data as T;
 }
@@ -37,7 +40,7 @@ export async function streamRun(runId: string, on: (e: RunEvent) => void, signal
   let last = "", finished = false;
   for (let attempt = 0; attempt < 5 && !finished && !signal?.aborted; attempt++) {
     try {
-      const r = await fetch(`/api/v1/runs/${runId}/events`, { headers: last ? { "Last-Event-ID": last } : {}, signal });
+      const r = await fetch(`/api/v1/runs/${runId}/events`, { headers: { "Accept-Language": uiLang(), ...(last ? { "Last-Event-ID": last } : {}) }, signal });
       if (!r.ok || !r.body) throw new Error(String(r.status));
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";

@@ -10,6 +10,7 @@ from ..core import db
 from ..core.audit import enqueue
 from ..core.auth import Auth, Principal, owned, project_of, scope_sql
 from ..core.errors import conflict, invalid, not_found
+from ..core.i18n import t as _t
 from ..runtime.tools import nudge
 from .common import Body, Page, PageSize
 
@@ -68,7 +69,7 @@ async def create_dataset(body: DatasetCreate, p: Principal = Auth):
             async with conn.transaction():
                 d = dict(await conn.fetchrow("INSERT INTO evaluation_datasets (project_id, name, description) VALUES ($1,$2,$3) RETURNING *", body.project_id, body.name, body.description))
         except asyncpg.UniqueViolationError as e:
-            raise conflict("Bu adda bir veri seti var.") from e
+            raise conflict(_t("A dataset with this name already exists.")) from e
         for c in body.cases:
             await _add(conn, d, c)
     return {**d, "cases": len(body.cases)}
@@ -77,32 +78,32 @@ async def create_dataset(body: DatasetCreate, p: Principal = Auth):
 @router.get("/datasets/{dataset_id}/cases")
 async def cases(dataset_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        await owned(conn, p, "evaluation_datasets", dataset_id, "read", "Veri seti")
+        await owned(conn, p, "evaluation_datasets", dataset_id, "read", "Dataset")
         return {"items": db.rows(await conn.fetch("SELECT * FROM evaluation_cases WHERE dataset_id = $1 ORDER BY created_at", dataset_id))}
 
 
 @router.post("/datasets/{dataset_id}/cases", status_code=201)
 async def add_case(dataset_id: UUID, body: Case, p: Principal = Auth):
     async with p.tx() as conn:
-        d = await owned(conn, p, "evaluation_datasets", dataset_id, "agents:write", "Veri seti")
+        d = await owned(conn, p, "evaluation_datasets", dataset_id, "agents:write", "Dataset")
         return {"id": await _add(conn, d, body)}
 
 
 @router.delete("/datasets/{dataset_id}/cases/{case_id}", status_code=204)
 async def delete_case(dataset_id: UUID, case_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        await owned(conn, p, "evaluation_datasets", dataset_id, "agents:write", "Veri seti")
+        await owned(conn, p, "evaluation_datasets", dataset_id, "agents:write", "Dataset")
         if not await conn.fetchval("DELETE FROM evaluation_cases WHERE id = $1 AND dataset_id = $2 RETURNING 1", case_id, dataset_id):
-            raise not_found("Senaryo")
+            raise not_found("Test case")
 
 
-@router.post("/datasets/{dataset_id}/from-run/{run_id}", status_code=201, summary="Canlı bir çalışmayı test senaryosuna çevir")
+@router.post("/datasets/{dataset_id}/from-run/{run_id}", status_code=201, summary="Turn a live run into a test case")
 async def from_run(dataset_id: UUID, run_id: UUID, p: Principal = Auth):
     async with p.tx() as conn:
-        d = await owned(conn, p, "evaluation_datasets", dataset_id, "agents:write", "Veri seti")
+        d = await owned(conn, p, "evaluation_datasets", dataset_id, "agents:write", "Dataset")
         r = await owned(conn, p, "agent_runs", run_id, "conversations:read", "Run")
         if r["project_id"] != d["project_id"]:
-            raise invalid("Run ve veri seti aynı projede olmalı.")
+            raise invalid(_t("The run and the dataset must be in the same project."))
         ex = await conn.fetch("SELECT DISTINCT t.name, te.status, t.approval_required FROM tool_executions te JOIN tools t ON t.id = te.tool_id WHERE te.agent_run_id = $1", run_id)
         exp = Expectations(tools=[x["name"] for x in ex if x["status"] in ("completed", "waiting_approval")], sources=(r["output"] or {}).get("sources", []),
                            approval_required=next((x["name"] for x in ex if x["approval_required"]), None))
@@ -124,12 +125,12 @@ async def evaluations(p: Principal = Auth, project_id: UUID | None = None, agent
 async def start(body: EvalCreate, p: Principal = Auth):
     async with p.tx() as conn:
         a = await owned(conn, p, "agents", body.agent_id, "agents:write", "Agent", "AGENT_NOT_FOUND")
-        d = await owned(conn, p, "evaluation_datasets", body.dataset_id, "read", "Veri seti")
+        d = await owned(conn, p, "evaluation_datasets", body.dataset_id, "read", "Dataset")
         if d["project_id"] != a["project_id"]:
-            raise invalid("Agent ve veri seti aynı projede olmalı.")
+            raise invalid(_t("The agent and the dataset must be in the same project."))
         v = await conn.fetchrow("SELECT id, version_number FROM agent_versions WHERE agent_id = $1 AND ($2::int IS NULL OR version_number = $2) ORDER BY version_number DESC LIMIT 1", body.agent_id, body.version)
         if not v:
-            raise not_found("Sürüm")
+            raise not_found("Version")
         eid = await conn.fetchval("INSERT INTO evaluations (project_id, agent_id, agent_version_id, dataset_id, dataset_ref) VALUES ($1,$2,$3,$4,$5) RETURNING id", a["project_id"], body.agent_id, v["id"], body.dataset_id, d["name"])
         await enqueue(conn, org_id=p.org_id, project_id=a["project_id"], kind="evaluation", ref_id=eid)
         await p.audit(conn, "evaluation.started", "evaluation", eid, a["project_id"], version=v["version_number"], dataset=d["name"])

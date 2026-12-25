@@ -55,7 +55,7 @@ def test_side_effect_not_repeated_when_outcome_unknown(wa):
     sql("UPDATE tool_executions SET status = 'running' WHERE id = $1::text::uuid", ap["tool_execution_id"])
     wa.c("POST", f"/approvals/{ap['id']}/decision", json={"decision": "approved"})
     done = wa.c.run_done(r["id"], "completed", "failed")
-    assert "doğrulanamadı" in done["output"]["content"] and restarts() == before
+    assert "could not be verified" in done["output"]["content"] and restarts() == before
 
 
 def test_duplicate_webhook_creates_one_run(wa):
@@ -115,7 +115,7 @@ def test_tool_failures_retry_then_report(wa, stub):
     wa.run(g["id"], "[[call kararsiz {}]] tekrar")
     n = len(stub.get("/state").json()["api"])
     r = wa.run(g["id"], "[[call kararsiz {}]] yine")  # devre açık: servis artık çağrılmaz
-    assert len(stub.get("/state").json()["api"]) == n and "durduruldu" in r["output"]["content"]
+    assert len(stub.get("/state").json()["api"]) == n and "has been paused" in r["output"]["content"]
 
 
 def test_execution_timeout_and_tool_limit(wa):
@@ -141,7 +141,7 @@ def test_approval_expiry_resumes_run(wa):
     g, before = approval_agent(wa, "Süre dolumu"), restarts()
     r = wa.run(g["id"], CALL)
     sql("UPDATE approvals SET expires_at = NOW() - interval '1 second' WHERE agent_run_id = $1::text::uuid", r["id"])
-    assert "süresi doldu" in wa.c.run_done(r["id"], "completed", "failed", timeout=15)["output"]["content"] and restarts() == before
+    assert "expired" in wa.c.run_done(r["id"], "completed", "failed", timeout=15)["output"]["content"] and restarts() == before
 
 
 def test_human_handoff_silences_agent(wa):
@@ -180,7 +180,7 @@ def test_delegate_to_agent(wa):
     assert "Yankı: özetle" in done["output"]["content"]
     assert len(sql("SELECT id FROM agent_runs WHERE parent_run_id = $1::text::uuid", r["run_id"])) == 1
     r = wa.run(s["id"], '[[call delegate_to_agent {"agent":"Yasaklı","task":"x"}]]', wait=False)
-    assert "devredilemez" in wa.c.run_done(r["run_id"], "completed")["output"]["content"]
+    assert "cannot be delegated" in wa.c.run_done(r["run_id"], "completed")["output"]["content"]
 
 
 def test_mcp_tool(wa):
@@ -284,7 +284,7 @@ def test_workflow_retry_step_mode_and_validation(wa, stub):
         r = wa.c.c.post("/workflows", json={"project_id": wa.pid, "definition": {"name": "x", "version": 1, "nodes": bad_n, "edges": bad_e}})
         if r.status_code == 201:  # söz dizimi geçerli ama yasak ifade: çalışırken reddedilir
             run = wf_run(wa, r.json()["id"], {}, "failed", "completed", version=1)
-            assert run["status"] == "failed" and "izin verilmeyen" in run["error"]["message"]
+            assert run["status"] == "failed" and "not allowed in a condition" in run["error"]["message"]
         else:
             assert r.status_code == 400
 
@@ -346,7 +346,7 @@ def test_documents_pdf_docx_xlsx(wa):
     pdf = _pdf("Toplanti odasi rezervasyonu portal uzerinden yapilir.")
     ids = [wa.c("POST", f"/knowledge-bases/{wa.kb}/documents", files={"file": (n, b)})["document_id"] for n, b in (("yazici.docx", f1.getvalue()), ("dahili.xlsx", f2.getvalue()), ("oda.pdf", pdf), ("bos.pdf", _pdf("")))]
     ds = {x["id"]: x for x in wa.c.until(f"/knowledge-bases/{wa.kb}/documents?page_size=100", lambda r: all(x["processing_status"] in ("ready", "failed") for x in r["items"]))["items"]}
-    assert [ds[i]["processing_status"] for i in ids] == ["ready", "ready", "ready", "failed"] and "taranmış" in ds[ids[3]]["error"]
+    assert [ds[i]["processing_status"] for i in ids] == ["ready", "ready", "ready", "failed"] and "scanned" in ds[ids[3]]["error"]
     for q, name in (("kartuş nasıl değişir", "yazici.docx"), ("Kadıköy dahili numarası", "dahili.xlsx"), ("toplantı odası rezervasyon", "oda.pdf")):
         assert wa.c("POST", f"/knowledge-bases/{wa.kb}/search", json={"query": q})["items"][0]["source"] == name
     wa.c.err("POST", f"/knowledge-bases/{wa.kb}/documents", 400, "VALIDATION_ERROR", files={"file": ("a.exe", b"MZ")})
@@ -379,7 +379,7 @@ def test_export_import_clone(wa, wb):
     assert n["definition"]["model"]["provider_id"] == wb.prov and n["definition"]["tools"] == ["get_customer"]
     x["definition"]["instructions"] = "değişti"
     wb.c.err("POST", f"/projects/{wb.pid}/agents/import", 400, "VALIDATION_ERROR", json=x)
-    assert wa.c("POST", f"/agents/{g['id']}/clone")["name"] == "Taşınan (kopya)"
+    assert wa.c("POST", f"/agents/{g['id']}/clone")["name"] == "Taşınan (copy)"
 
 
 def test_websocket(wa):

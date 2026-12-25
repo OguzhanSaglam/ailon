@@ -5,6 +5,7 @@ from uuid import UUID
 from ..core import bus
 from ..core.audit import emit
 from ..core.errors import AppError
+from ..core.i18n import t as _t
 from ..core.tracing import Span, Tracer, new_trace_id
 from .agent import create_run
 
@@ -12,11 +13,11 @@ from .agent import create_run
 async def resolve_version(conn, agent_id: UUID, environment: str = "production", sticky: str = "") -> UUID:
     """Ortamdaki aktif sürüm. Canary varsa konuşma kimliğine göre sabit bir yüzde yeni sürüme gider."""
     if not await conn.fetchval("SELECT 1 FROM agents WHERE id = $1 AND status NOT IN ('archived','paused')", agent_id):
-        raise AppError("AGENT_NOT_DEPLOYED", "Agent duraklatılmış veya arşivlenmiş.", 409)
+        raise AppError("AGENT_NOT_DEPLOYED", _t("The agent is paused or archived."), 409)
     rs = await conn.fetch("SELECT agent_version_id, strategy, runtime_config FROM deployments WHERE agent_id = $1 AND environment = $2 AND status = 'active' "
                           "ORDER BY deployed_at DESC", agent_id, environment)
     if not rs:
-        raise AppError("AGENT_NOT_DEPLOYED", f"Agent {environment} ortamında yayında değil.", 409)
+        raise AppError("AGENT_NOT_DEPLOYED", _t("The agent is not published in the {} environment.", environment), 409)
     if rs[0]["strategy"] == "canary" and len(rs) > 1:
         bucket = zlib.crc32(f"{agent_id}:{sticky}".encode()) % 100
         return rs[0]["agent_version_id"] if bucket < rs[0]["runtime_config"].get("canary_percent", 10) else rs[1]["agent_version_id"]

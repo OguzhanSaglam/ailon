@@ -7,6 +7,7 @@ import httpx
 from ..core import db, secretstore
 from ..core.config import settings
 from ..core.errors import AppError
+from ..core.i18n import t as _t
 from .resolve import after_receive, receive
 
 log = logging.getLogger("ailon.channels")
@@ -23,7 +24,7 @@ async def telegram_call(token: str, method: str, payload: dict | None = None, ti
         data = r.json()
     except (httpx.HTTPError, ValueError) as e:
         # Hata metni URL'yi, URL de bot belirtecini içerir; olduğu gibi yazılmaz
-        raise DeliveryError(f"Telegram erişilemedi: {type(e).__name__}") from None
+        raise DeliveryError(_t("Telegram could not be reached: {}", type(e).__name__)) from None
     if not data.get("ok"):
         raise DeliveryError(f"Telegram: {data.get('description', r.status_code)}")
     return data["result"]
@@ -88,7 +89,7 @@ async def poll_telegram(stop: asyncio.Event) -> None:
                 raise
             except Exception as e:
                 message = e.message if isinstance(e, AppError) else str(e)
-                log.warning("telegram yoklama hatası (%s): %s", ch["id"], message)
+                log.warning("telegram polling error (%s): %s", ch["id"], message)
                 async with db.tenant(ch["organization_id"], ch["project_id"]) as conn:
                     await conn.execute("UPDATE channels SET last_error = $2 WHERE id = $1", ch["id"], message[:500])
                 await asyncio.sleep(5)

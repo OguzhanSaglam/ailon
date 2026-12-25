@@ -1,6 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useApi } from "./api";
+import { refresh, useApi } from "./api";
 
 export type Lang = "tr" | "en";
 export type Me = { id: string; name: string; email: string; roles: string[]; permissions: string[]; project_permissions: Record<string, string[]>; organization: { id: string; name: string; slug: string; settings: any } };
@@ -23,7 +23,7 @@ export function Prefs({ children, session = true }: { children: ReactNode; sessi
   const { data: me } = useApi<Me>(session ? "/auth/me" : null);
   const { data: ps } = useApi<{ items: Project[] }>(session ? "/projects" : null);
   useEffect(() => {
-    if (read("ailon.lang") === "en") setL("en");
+    setL(read("ailon.lang") === "en" || (!read("ailon.lang") && !navigator.language.startsWith("tr")) ? "en" : "tr");
     if (read("ailon.theme") === "light") setT("light");
     setPid(read("ailon.project"));
   }, []);
@@ -36,7 +36,7 @@ export function Prefs({ children, session = true }: { children: ReactNode; sessi
     setTimeout(() => setToasts((x) => x.filter((y) => y.id !== id)), bad ? 7000 : 3500);
   }, []);
   const value: Ctx = {
-    lang, setLang: (l) => { setL(l); write("ailon.lang", l); }, t: (tr, en) => (lang === "tr" ? tr : en), theme, setTheme: (x) => { setT(x); write("ailon.theme", x); },
+    lang, setLang: (l) => { setL(l); write("ailon.lang", l); document.documentElement.lang = l; refresh("/agent-templates"); }, t: (tr, en) => (lang === "tr" ? tr : en), theme, setTheme: (x) => { setT(x); write("ailon.theme", x); },
     me, projects, project, setProject: (id) => { setPid(id); write("ailon.project", id); }, toast, toasts, ready: !session || (!!me && !!ps),
     can: (perm) => !!me && (me.permissions.includes(perm) || (!!project && !!me.project_permissions[project.id]?.includes(perm))),
   };
