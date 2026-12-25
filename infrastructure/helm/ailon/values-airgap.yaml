@@ -1,0 +1,5 @@
+global: { imageRegistry: registry.kurum.local/ }
+networkPolicy:
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ailon-data } } }]
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: ailon-inference } } }]

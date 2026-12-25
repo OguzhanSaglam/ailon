@@ -1,0 +1,5 @@
+{
+  "name": "@ailon/sdk", "version": "1.0.0", "description": "AILON TypeScript SDK", "type": "module", "license": "UNLICENSED",
+  "main": "dist/index.js", "types": "dist/index.d.ts", "files": ["dist"], "engines": { "node": ">=20" },
+  "scripts": { "build": "tsc" }, "devDependencies": { "typescript": "^5.7.0", "@types/node": "^22.0.0" }
+}

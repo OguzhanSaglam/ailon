@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ailon.dev/schemas/tool-definition.schema.json",
+  "title": "AILON Tool Definition",
+  "type": "object",
+  "required": [
+    "name",
+    "description",
+    "input_schema",
+    "permissions",
+    "execution"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "description": {
+      "type": "string"
+    },
+    "tool_type": {
+      "type": "string",
+      "enum": [
+        "function",
+        "api",
+        "database",
+        "mcp",
+        "code"
+      ],
+      "default": "function"
+    },
+    "input_schema": {
+      "type": "object",
+      "description": "JSON Schema. LLM girdisi her çağrıda bununla doğrulanır."
+    },
+    "output_schema": {
+      "type": "object"
+    },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "example": [
+        "orders:read"
+      ]
+    },
+    "execution": {
+      "type": "object",
+      "required": [
+        "timeout_seconds",
+        "retry_count"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 10
+        },
+        "retry_count": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 1
+        },
+        "rate_limit_per_minute": {
+          "type": "integer"
+        },
+        "network_egress_allowed": {
+          "type": "boolean",
+          "default": false
+        },
+        "idempotent": {
+          "type": "boolean",
+          "default": false,
+          "description": "true ise yarıda kalan çağrı güvenle tekrarlanabilir."
+        }
+      }
+    },
+    "approval_required": {
+      "type": "boolean",
+      "default": false
+    },
+    "secret_reference": {
+      "type": "string",
+      "description": "Vault referansı; secret değerinin kendisi buraya yazılmaz."
+    },
+    "impact": {
+      "type": "string",
+      "description": "Onay ekranında gösterilen işlem etkisi."
+    },
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "tool_type'a göre bağlantı ayarı. function: handler; api: method+url; mcp: url+remote_name.",
+      "properties": {
+        "handler": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ]
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "auth_header": {
+          "type": "string",
+          "default": "Authorization"
+        },
+        "auth_prefix": {
+          "type": "string",
+          "default": "Bearer "
+        },
+        "remote_name": {
+          "type": "string"
+        },
+        "allowed_agents": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

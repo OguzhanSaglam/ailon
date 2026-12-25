@@ -1,0 +1,4 @@
+"use client";
+export function ModelSelect({ providers, value, set, empty }: { providers: any[]; value: { provider_id: string; model_id: string } | null; set: (v: { provider_id: string; model_id: string } | null) => void; empty?: string }) {
+  return <select className="select" value={value ? `${value.provider_id}|${value.model_id}` : ""} onChange={(e) => { const [p, ...m] = e.target.value.split("|"); set(p ? { provider_id: p, model_id: m.join("|") } : null); }}>{empty !== undefined && <option value="">{empty}</option>}{providers.map((p) => <optgroup key={p.id} label={p.name}>{p.models.map((m: any) => <option key={m.id} value={`${p.id}|${m.model_name}`}>{m.model_name}</option>)}</optgroup>)}{value && !providers.some((p) => p.id === value.provider_id && p.models.some((m: any) => m.model_name === value.model_id)) && <option value={`${value.provider_id}|${value.model_id}`}>{value.model_id}</option>}</select>;
+}

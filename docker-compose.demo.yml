@@ -1,0 +1,12 @@
+# Değerlendirme amaçlı demo: sahte model ve örnek tool'lar. Production'da KULLANMAYIN.
+#   docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
+x-demo: &demo { environment: { ENV: development, DEMO_MODE: "true" } }
+services:
+  api: { <<: *demo }
+  agent-worker: { <<: *demo }
+  channel-worker: { <<: *demo }
+  document-worker: { <<: *demo }
+  mock-llm:
+    image: ailon/mock-llm:1.0.0
+    build: { context: ., dockerfile: services/mock-llm/Dockerfile }
+    networks: [data]

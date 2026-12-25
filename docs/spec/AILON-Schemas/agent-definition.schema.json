@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ailon.dev/schemas/agent-definition.schema.json",
+  "title": "AILON Agent Definition",
+  "description": "Immutable agent sürüm tanımı. Her sürüm bu şema ile doğrulanır; checksum SHA-256(definition).",
+  "type": "object",
+  "required": ["name", "agent_type", "instructions", "model", "limits"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string", "minLength": 1, "maxLength": 255 },
+    "description": { "type": "string" },
+    "agent_type": {
+      "type": "string",
+      "enum": ["conversational", "task", "workflow", "multi_agent"]
+    },
+    "role": { "type": "string", "example": "customer_support" },
+    "instructions": { "type": "string", "minLength": 1 },
+    "model": {
+      "type": "object",
+      "required": ["provider_id", "model_id"],
+      "additionalProperties": false,
+      "properties": {
+        "provider_id": { "type": "string" },
+        "model_id": { "type": "string" },
+        "temperature": { "type": "number", "minimum": 0, "maximum": 2, "default": 0.2 },
+        "max_output_tokens": { "type": "integer", "minimum": 1, "default": 2048 },
+        "fallback": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider_id": { "type": "string" },
+            "model_id": { "type": "string" }
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": false },
+        "profile": { "type": "string" },
+        "types": {
+          "type": "array",
+          "items": { "enum": ["working", "episodic", "semantic", "procedural", "temporal", "entity", "shared"] }
+        }
+      }
+    },
+    "tools": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Allowlist: agent yalnızca buradaki tool'ları çağırabilir."
+    },
+    "knowledge_bases": { "type": "array", "items": { "type": "string" } },
+    "channels": { "type": "array", "items": { "type": "string" } },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_execution_seconds": { "type": "integer", "minimum": 1, "default": 60 },
+        "max_tool_calls": { "type": "integer", "minimum": 0, "default": 10 },
+        "max_concurrent_runs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "description": "bkz. policy-profile.schema.json — güvenlik kontrolleri prompt'ta değil burada ve backend'de uygulanır.",
+      "additionalProperties": false,
+      "properties": {
+        "external_network": { "type": "boolean", "default": false },
+        "human_approval_for": { "type": "array", "items": { "type": "string" } },
+        "pii_redaction": { "type": "boolean", "default": true }
+      }
+    }
+  }
+}

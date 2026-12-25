@@ -1,0 +1,50 @@
+flowchart TD
+    subgraph CLIENT["CLIENT & CHANNEL LAYER"]
+        UI["Admin UI"]
+        WID["Website Widget"]
+        WA["WhatsApp"]
+        TG["Telegram"]
+        SDK["SDK / API"]
+    end
+
+    GW["API GATEWAY<br/>Auth · Tenant Resolution · Rate Limit · Routing"]
+
+    subgraph CONTROL["CONTROL PLANE"]
+        ID["Identity Service<br/>Users · RBAC · SSO"]
+        ORG["Organization Service<br/>Tenants · Projects"]
+        AGENT["Agent Service<br/>Definitions · Versions"]
+        CH["Channel Service<br/>Connectors · Sessions"]
+        TOOL["Tool Service<br/>Registry · Execution"]
+        MEM["Memory Service<br/>Memory · Knowledge"]
+        WF["Workflow Service<br/>Definitions · Runs"]
+        GOV["Governance Service<br/>Policies · Approvals"]
+        CONV["Conversation Service<br/>Messages · Inbox"]
+        EVAL["Evaluation Service<br/>Tests · Scores"]
+    end
+
+    subgraph EXEC["EXECUTION PLANE"]
+        RT["Agent Runtime"]
+        ORCH["Orchestrator"]
+        MR["Model Router"]
+        TW["Tool Workers"]
+        CW["Channel Workers"]
+    end
+
+    subgraph DATA["DATA PLANE"]
+        PG[("PostgreSQL + pgvector")]
+        RD[("Redis")]
+        NATS[("NATS")]
+        S3[("MinIO / S3")]
+        OTEL["OpenTelemetry<br/>Tempo · Loki · Prometheus"]
+    end
+
+    CLIENT --> GW --> CONTROL
+    CONTROL --> EXEC
+    EXEC --> DATA
+    CONTROL --> DATA
+    EXEC -.->|"trace / metric / log"| OTEL
+
+    style GW fill:#1e3a5f,color:#fff
+    style CONTROL fill:#0f2a1d,color:#fff
+    style EXEC fill:#3d2c0f,color:#fff
+    style DATA fill:#2a2a3d,color:#fff

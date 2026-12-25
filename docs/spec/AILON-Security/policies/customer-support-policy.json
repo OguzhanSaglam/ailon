@@ -1,0 +1,29 @@
+{
+  "agent_id": "agt_customer_support_01",
+  "permissions": {
+    "tools": {
+      "allowed": [
+        "get_customer",
+        "get_order_status",
+        "search_knowledge_base"
+      ],
+      "denied": [
+        "delete_customer",
+        "update_customer_address",
+        "issue_refund"
+      ]
+    },
+    "data_access": {
+      "allowed_scopes": [
+        "customer:read",
+        "orders:read",
+        "knowledge:read"
+      ]
+    },
+    "external_network": false,
+    "human_approval": [
+      "payment.refund",
+      "account.delete"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+flowchart TD
+    A["Agent işlem ister"] --> B["Policy Engine"]
+    B --> C{"Onay gerekli mi?"}
+    C -->|"Hayır"| D["Tool çalışır"]
+    C -->|"Evet"| E["Approval kaydı oluştur<br/>parametreler + checksum + etki"]
+    E --> F["Operatöre bildir"]
+    F --> G{"Karar"}
+    G -->|"Onaylandı"| D
+    G -->|"Reddedildi"| H["Reddi agent'a döndür"]
+    D --> I["Audit Event"]
+    H --> I
+    I --> J["Agent Run resume"]

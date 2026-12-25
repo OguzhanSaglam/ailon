@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ailon.dev/schemas/workflow-definition.schema.json",
+  "title": "AILON Workflow Definition",
+  "description": "No-code builder ve code-first SDK aynı tanıma dönüşür. Her node ayrı execution kaydı üretir; workflow resumable'dır.",
+  "type": "object",
+  "required": ["name", "version", "nodes", "edges"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string" },
+    "version": { "type": "integer", "minimum": 1 },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string" },
+          "type": {
+            "type": "string",
+            "enum": ["agent", "llm", "tool", "memory", "condition", "parallel", "approval", "webhook", "error_retry", "input", "output"]
+          },
+          "agent_id": { "type": "string", "description": "type=agent ise zorunlu" },
+          "tool_name": { "type": "string", "description": "type=tool ise zorunlu" },
+          "config": { "type": "object" },
+          "retry": {
+            "type": "object",
+            "properties": {
+              "max_attempts": { "type": "integer", "minimum": 0, "default": 0 },
+              "backoff_seconds": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "position": {
+            "type": "object",
+            "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+          }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "additionalProperties": false,
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "condition": { "type": "string", "description": "Opsiyonel koşul ifadesi (condition node çıkışı)" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# Her kurulum ve güncellemeden önce çalışır; başarısız olursa yeni sürüm yayına alınmaz.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  labels: {{- include "ailon.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 3
+  template:
+    metadata: { labels: { ailon/component: migrate } }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      imagePullSecrets: {{- toYaml .Values.global.imagePullSecrets | nindent 8 }}
+      securityContext: {{- include "ailon.podSecurity" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "ailon.image" . }}
+          command: ["python", "-m", "ailon.core.migrate"]
+          env:
+            {{- range list "ADMIN_DATABASE_URL" "DATABASE_URL" }}
+            - name: {{ . }}
+              valueFrom: { secretKeyRef: { name: {{ $.Values.existingSecret }}, key: {{ . }} } }
+            {{- end }}
+          securityContext: {{- include "ailon.containerSecurity" . | nindent 12 }}

@@ -1,0 +1,22 @@
+{
+  "name": "get_order_status",
+  "description": "Returns order status for an authorized customer",
+  "tool_type": "api",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "order_id": { "type": "string" }
+    },
+    "required": ["order_id"],
+    "additionalProperties": false
+  },
+  "permissions": ["orders:read"],
+  "execution": {
+    "timeout_seconds": 10,
+    "retry_count": 1,
+    "rate_limit_per_minute": 60,
+    "network_egress_allowed": false
+  },
+  "approval_required": false,
+  "secret_reference": "vault://secret/orders-api/token"
+}

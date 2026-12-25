@@ -1,0 +1,385 @@
+openapi: 3.1.0
+info:
+  title: AILON API
+  description: |
+    Enterprise Agentic AI Operations Platform — REST API.
+    Standartlar: JSON, Bearer token / API key, UUID kaynak ID'leri, UTC ISO-8601,
+    pagination, idempotency-key, correlation (request) ID, rate-limit header'ları.
+    Streaming: SSE birincil, WebSocket ikincil.
+  version: 1.0.0
+servers:
+  - url: https://ailon.example.com/api/v1
+    description: Production (on-premise)
+tags:
+  - name: Organizations
+  - name: Projects
+  - name: Agents
+  - name: Deployments
+  - name: Models
+  - name: Channels
+  - name: Conversations
+  - name: Runs
+  - name: Workflows
+  - name: Tools
+  - name: Memory
+  - name: Knowledge
+  - name: Evaluations
+  - name: Traces
+  - name: Approvals
+  - name: Webhooks
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKey:
+      type: apiKey
+      in: header
+      name: X-API-Key
+  parameters:
+    Page:
+      name: page
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PageSize:
+      name: page_size
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: { type: string }
+      description: Tekrar gönderimlerde aynı sonucun dönmesi için.
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code: { type: string, example: AGENT_EXECUTION_TIMEOUT }
+            message: { type: string, example: Agent execution timed out. }
+            request_id: { type: string, example: req_01J... }
+            details: { type: object }
+    ModelConfig:
+      type: object
+      required: [provider_id, model_id]
+      properties:
+        provider_id: { type: string, format: uuid }
+        model_id: { type: string }
+        temperature: { type: number, minimum: 0, maximum: 2, default: 0.2 }
+        max_output_tokens: { type: integer, default: 2048 }
+        fallback_model_id: { type: string, nullable: true }
+    AgentLimits:
+      type: object
+      properties:
+        max_execution_seconds: { type: integer, default: 60 }
+        max_tool_calls: { type: integer, default: 10 }
+    AgentCreate:
+      type: object
+      required: [name, instructions, model_config]
+      properties:
+        name: { type: string, example: IT Support Agent }
+        description: { type: string }
+        agent_type: { type: string, enum: [conversational, task, workflow, multi_agent], default: conversational }
+        instructions: { type: string }
+        model_config: { $ref: '#/components/schemas/ModelConfig' }
+        limits: { $ref: '#/components/schemas/AgentLimits' }
+        template_id: { type: string, nullable: true }
+    Agent:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        project_id: { type: string, format: uuid }
+        name: { type: string }
+        status: { type: string, enum: [draft, testing, active, paused, archived] }
+        version: { type: integer }
+        active_version_id: { type: string, format: uuid, nullable: true }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    AgentRunRequest:
+      type: object
+      required: [input]
+      properties:
+        input:
+          type: object
+          required: [type, content]
+          properties:
+            type: { type: string, enum: [text, image, file, audio, rich], default: text }
+            content: { type: string }
+        conversation_id: { type: string, format: uuid, nullable: true }
+        stream: { type: boolean, default: true }
+        metadata: { type: object }
+    AgentRunResponse:
+      type: object
+      properties:
+        run_id: { type: string }
+        status: { type: string, example: queued }
+        trace_id: { type: string }
+        stream_url: { type: string, example: /api/v1/runs/run_01J.../events }
+    ToolExecuteRequest:
+      type: object
+      required: [agent_run_id, input]
+      properties:
+        agent_run_id: { type: string, format: uuid }
+        input: { type: object }
+        idempotency_key: { type: string }
+    ApprovalDecision:
+      type: object
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approved, rejected] }
+        comment: { type: string }
+    ChannelMessage:
+      type: object
+      required: [channel, message]
+      properties:
+        channel: { type: string, example: website }
+        external_user_id: { type: string }
+        external_conversation_id: { type: string }
+        message:
+          type: object
+          required: [type]
+          properties:
+            type: { type: string, enum: [text, image, file, audio, rich] }
+            text: { type: string }
+        metadata: { type: object }
+    TraceSpan:
+      type: object
+      properties:
+        name: { type: string, example: llm.generate }
+        duration_ms: { type: integer }
+        status: { type: string, enum: [ok, error] }
+        parent_span_id: { type: string, nullable: true }
+        attributes: { type: object }
+    Trace:
+      type: object
+      properties:
+        trace_id: { type: string }
+        root_run_id: { type: string }
+        status: { type: string }
+        duration_ms: { type: integer }
+        spans: { type: array, items: { $ref: '#/components/schemas/TraceSpan' } }
+    Paginated:
+      type: object
+      properties:
+        items: { type: array, items: { type: object } }
+        total: { type: integer }
+        page: { type: integer }
+        page_size: { type: integer }
+  responses:
+    BadRequest: { description: Validation error, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Unauthorized: { description: AUTHENTICATION_FAILED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    Forbidden: { description: PERMISSION_DENIED / TENANT_ACCESS_DENIED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    NotFound: { description: AGENT_NOT_FOUND vb., content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+    RateLimited: { description: RATE_LIMIT_EXCEEDED (Retry-After header ile), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+paths:
+  /organizations:
+    get:
+      tags: [Organizations]
+      summary: Organizasyonları listele
+      parameters: [{ $ref: '#/components/parameters/Page' }, { $ref: '#/components/parameters/PageSize' }]
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Organizations]
+      summary: Organizasyon oluştur
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [name, slug], properties: { name: { type: string }, slug: { type: string }, settings: { type: object } } } } } }
+      responses: { '201': { description: Created }, '400': { $ref: '#/components/responses/BadRequest' } }
+  /projects:
+    get:
+      tags: [Projects]
+      summary: Projeleri listele
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Projects]
+      summary: Proje oluştur
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [organization_id, name, slug], properties: { organization_id: { type: string, format: uuid }, name: { type: string }, slug: { type: string }, description: { type: string } } } } } }
+      responses: { '201': { description: Created } }
+  /projects/{project_id}/agents:
+    post:
+      tags: [Agents]
+      summary: Agent oluştur
+      parameters: [{ name: project_id, in: path, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentCreate' } } } }
+      responses:
+        '201': { description: Created, content: { application/json: { schema: { $ref: '#/components/schemas/Agent' } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /agents:
+    get:
+      tags: [Agents]
+      summary: Agent'ları listele (project_id, status filtreleri)
+      parameters:
+        - { name: project_id, in: query, schema: { type: string, format: uuid } }
+        - { name: status, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/Page' }
+        - { $ref: '#/components/parameters/PageSize' }
+      responses: { '200': { description: OK } }
+  /agents/{agent_id}:
+    get:
+      tags: [Agents]
+      summary: Agent detayı
+      parameters: [{ name: agent_id, in: path, required: true, schema: { type: string } }]
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Agent' } } } }, '404': { $ref: '#/components/responses/NotFound' } }
+    patch:
+      tags: [Agents]
+      summary: Agent güncelle (yeni sürüm oluşturur; immutable kuralı)
+      responses: { '200': { description: OK } }
+    delete:
+      tags: [Agents]
+      summary: Agent'ı arşivle (soft delete)
+      responses: { '204': { description: No Content } }
+  /agents/{agent_id}/versions:
+    get:
+      tags: [Agents]
+      summary: Sürüm geçmişi
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Agents]
+      summary: Yeni sürüm oluştur
+      responses: { '201': { description: Created } }
+  /agents/{agent_id}/clone:
+    post:
+      tags: [Agents]
+      summary: Agent'ı kopyala
+      responses: { '201': { description: Created } }
+  /agents/{agent_id}/deployments:
+    post:
+      tags: [Deployments]
+      summary: Agent publish (asenkron; 202 Accepted)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version, environment]
+              properties:
+                version: { type: integer, example: 3 }
+                environment: { type: string, enum: [dev, staging, production] }
+                deployment_strategy: { type: string, enum: [rolling, blue_green, canary], default: rolling }
+                replicas: { type: integer, default: 1 }
+      responses:
+        '202': { description: Deployment kabul edildi, content: { application/json: { schema: { type: object, properties: { deployment_id: { type: string }, status: { type: string, example: pending }, environment: { type: string } } } } } }
+  /deployments/{deployment_id}/rollback:
+    post:
+      tags: [Deployments]
+      summary: Önceki sürüme geri al
+      responses: { '202': { description: Accepted } }
+  /agents/{agent_id}/runs:
+    post:
+      tags: [Runs]
+      summary: Agent çalıştır (stream=true ise SSE)
+      parameters: [{ name: agent_id, in: path, required: true, schema: { type: string } }, { $ref: '#/components/parameters/IdempotencyKey' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentRunRequest' } } } }
+      responses:
+        '202': { description: Kuyruğa alındı, content: { application/json: { schema: { $ref: '#/components/schemas/AgentRunResponse' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /runs/{run_id}:
+    get:
+      tags: [Runs]
+      summary: Run durumu ve sonucu
+      responses: { '200': { description: OK } }
+  /runs/{run_id}/events:
+    get:
+      tags: [Runs]
+      summary: SSE stream (token akışı + durum olayları)
+      responses: { '200': { description: text/event-stream } }
+  /runs/{run_id}/cancel:
+    post:
+      tags: [Runs]
+      summary: Run'ı iptal et
+      responses: { '202': { description: Accepted } }
+  /models/providers:
+    get: { tags: [Models], summary: Provider'ları listele, responses: { '200': { description: OK } } }
+    post: { tags: [Models], summary: Provider ekle (secret_reference ile), responses: { '201': { description: Created } } }
+  /models/providers/{provider_id}/health:
+    get: { tags: [Models], summary: Provider sağlık kontrolü, responses: { '200': { description: OK } } }
+  /channels:
+    get: { tags: [Channels], summary: Kanal bağlantılarını listele, responses: { '200': { description: OK } } }
+    post: { tags: [Channels], summary: Kanal bağlantısı oluştur, responses: { '201': { description: Created } } }
+  /channels/{channel_id}/messages:
+    post:
+      tags: [Channels]
+      summary: Kanaldan mesaj al (adapter'lar bu sözleşmeyi kullanır)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ChannelMessage' } } } }
+      responses: { '202': { description: Accepted } }
+  /conversations:
+    get:
+      tags: [Conversations]
+      summary: Unified inbox listesi (agent/kanal/durum filtreleri)
+      responses: { '200': { description: OK } }
+  /conversations/{conversation_id}/messages:
+    get:
+      tags: [Conversations]
+      summary: Konuşma mesajları
+      responses: { '200': { description: OK } }
+    post:
+      tags: [Conversations]
+      summary: Mesaj gönder
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [message], properties: { message: { type: object }, metadata: { type: object } } } } } }
+      responses: { '201': { description: Created } }
+  /conversations/{conversation_id}/handoff:
+    post:
+      tags: [Conversations]
+      summary: İnsan temsilciye devir
+      responses: { '200': { description: OK } }
+  /tools:
+    get: { tags: [Tools], summary: Tool registry listesi, responses: { '200': { description: OK } } }
+    post: { tags: [Tools], summary: Tool kaydet, responses: { '201': { description: Created } } }
+  /tools/{tool_id}/execute:
+    post:
+      tags: [Tools]
+      summary: Tool çalıştır (yetki + policy kontrolü; kritik işlemde approval oluşturur)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ToolExecuteRequest' } } } }
+      responses:
+        '200': { description: OK }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /workflows:
+    get: { tags: [Workflows], summary: Workflow listesi, responses: { '200': { description: OK } } }
+    post: { tags: [Workflows], summary: Workflow oluştur, responses: { '201': { description: Created } } }
+  /workflows/{workflow_id}/runs:
+    post: { tags: [Workflows], summary: Workflow çalıştır, responses: { '202': { description: Accepted } } }
+  /memory:
+    get: { tags: [Memory], summary: Hafıza kayıtları (tenant scope zorunlu), responses: { '200': { description: OK } } }
+    post: { tags: [Memory], summary: Hafıza kaydı yaz, responses: { '201': { description: Created } } }
+  /memory/search:
+    post: { tags: [Memory], summary: Semantik hafıza araması, responses: { '200': { description: OK } } }
+  /knowledge-bases:
+    get: { tags: [Knowledge], summary: Bilgi kaynakları, responses: { '200': { description: OK } } }
+    post: { tags: [Knowledge], summary: Bilgi kaynağı oluştur, responses: { '201': { description: Created } } }
+  /knowledge-bases/{kb_id}/documents:
+    post: { tags: [Knowledge], summary: Doküman yükle (işleme asenkron worker'da), responses: { '202': { description: Accepted } } }
+  /evaluations:
+    get: { tags: [Evaluations], summary: Değerlendirme koşumları, responses: { '200': { description: OK } } }
+    post: { tags: [Evaluations], summary: Test koşumu başlat, responses: { '202': { description: Accepted } } }
+  /traces/{trace_id}:
+    get:
+      tags: [Traces]
+      summary: Trace detayı (span ağacı; hassas alanlar filtreli)
+      responses: { '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Trace' } } } } }
+  /approvals:
+    get:
+      tags: [Approvals]
+      summary: Onay kuyruğu (?status=pending)
+      responses: { '200': { description: OK } }
+  /approvals/{approval_id}/decision:
+    post:
+      tags: [Approvals]
+      summary: Onay/red kararı (audit'e yazılır)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ApprovalDecision' } } } }
+      responses: { '200': { description: OK } }
+  /webhooks:
+    get: { tags: [Webhooks], summary: Webhook uç noktaları, responses: { '200': { description: OK } } }
+    post: { tags: [Webhooks], summary: Webhook oluştur (imzalı, retry politikalı), responses: { '201': { description: Created } } }
+  /alerts:
+    get: { tags: [Traces], summary: Alarm listesi, responses: { '200': { description: OK } } }

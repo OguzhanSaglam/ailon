@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ailon.dev/schemas/tool-definition.schema.json",
+  "title": "AILON Tool Definition",
+  "type": "object",
+  "required": ["name", "description", "input_schema", "permissions", "execution"],
+  "additionalProperties": false,
+  "properties": {
+    "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "description": { "type": "string" },
+    "tool_type": { "type": "string", "enum": ["function", "api", "database", "mcp", "code"], "default": "function" },
+    "input_schema": { "type": "object", "description": "JSON Schema. LLM girdisi her çağrıda bununla doğrulanır." },
+    "output_schema": { "type": "object" },
+    "permissions": { "type": "array", "items": { "type": "string" }, "example": ["orders:read"] },
+    "execution": {
+      "type": "object",
+      "required": ["timeout_seconds", "retry_count"],
+      "additionalProperties": false,
+      "properties": {
+        "timeout_seconds": { "type": "integer", "minimum": 1, "default": 10 },
+        "retry_count": { "type": "integer", "minimum": 0, "default": 1 },
+        "rate_limit_per_minute": { "type": "integer" },
+        "network_egress_allowed": { "type": "boolean", "default": false }
+      }
+    },
+    "approval_required": { "type": "boolean", "default": false },
+    "secret_reference": { "type": "string", "description": "Vault referansı; secret değerinin kendisi buraya yazılmaz." }
+  }
+}

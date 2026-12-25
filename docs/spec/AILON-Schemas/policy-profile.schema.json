@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ailon.dev/schemas/policy-profile.schema.json",
+  "title": "AILON Agent Policy Profile",
+  "description": "Her agent için politika profili. System prompt bir güvenlik kontrolü DEĞİLDİR; bu profil backend'de her tool çağrısında uygulanır.",
+  "type": "object",
+  "required": ["agent_id", "permissions"],
+  "additionalProperties": false,
+  "properties": {
+    "agent_id": { "type": "string" },
+    "permissions": {
+      "type": "object",
+      "required": ["tools"],
+      "additionalProperties": false,
+      "properties": {
+        "tools": {
+          "type": "object",
+          "required": ["allowed"],
+          "additionalProperties": false,
+          "properties": {
+            "allowed": { "type": "array", "items": { "type": "string" } },
+            "denied": { "type": "array", "items": { "type": "string" }, "default": [] }
+          }
+        },
+        "data_access": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowed_scopes": { "type": "array", "items": { "type": "string" }, "example": ["customer:read", "orders:read"] }
+          }
+        },
+        "external_network": { "type": "boolean", "default": false },
+        "human_approval": {
+          "type": "array",
+          "items": { "type": "string" },
+          "example": ["payment.refund", "account.delete"],
+          "description": "Bu listedeki işlemler onay kaydı oluşmadan çalışmaz."
+        }
+      }
+    }
+  }
+}

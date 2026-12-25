@@ -1,0 +1,54 @@
+id,module,feature,priority,phase,acceptance_criteria
+AG-001,Agent Studio,Agent oluşturma,P0,1,AC-01
+AG-002,Agent Studio,Agent şablonları,P0,1,AC-01
+AG-003,Agent Studio,System prompt yönetimi,P0,1,AC-01
+AG-004,Agent Studio,Model seçimi,P0,1,AC-02
+AG-005,Agent Studio,Model parametreleri,P0,1,AC-02
+AG-006,Agent Studio,Tool bağlama,P0,2,AC-06
+AG-007,Agent Studio,Memory bağlama,P1,3,AC-09
+AG-008,Agent Studio,Knowledge bağlama,P1,3,AC-09
+AG-009,Agent Studio,Agent sürümleme,P0,1,AC-10
+AG-010,Agent Studio,Environment (dev/staging/prod),P1,2,AC-10
+AG-011,Agent Studio,Agent cloning,P1,2,AC-01
+AG-012,Agent Studio,A/B testing,P1,4,AC-13
+AG-013,Agent Studio,Agent import/export,P1,3,AC-10
+AG-014,Agent Studio,Template marketplace,P2,5,-
+CH-001,Channels,Website widget,P0,2,AC-04
+CH-002,Channels,REST API,P0,2,AC-02
+CH-003,Channels,Telegram bot,P0,2,AC-05
+CH-004,Channels,WhatsApp Business API,P1,3,AC-05
+CH-005,Channels,WebSocket streaming,P1,3,AC-02
+CH-006,Channels,Mobile SDK (iOS/Android),P1,3,-
+CH-007,Channels,Microsoft Teams,P2,5,-
+CH-008,Channels,Slack,P2,5,-
+CH-009,Channels,E-mail,P2,5,-
+CV-001,Conversations,Unified Inbox,P0,2,-
+CV-002,Conversations,Konuşma arama/filtre,P0,2,-
+CV-003,Conversations,Assignment + human handoff,P0,2,-
+CV-004,Conversations,Özet + etiketleme,P1,3,-
+CV-005,Conversations,Retention + export,P1,4,-
+TH-001,Tool Hub,Tool registry + JSON Schema,P0,2,AC-06
+TH-002,Tool Hub,Timeout/retry/idempotency,P0,2,AC-06
+TH-003,Tool Hub,Vault entegrasyonu,P0,4,AC-06
+TH-004,Tool Hub,Egress policy,P1,4,AC-06
+TH-005,Tool Hub,MCP adapter,P1,3,-
+MEM-001,Memory,Kayıt + metadata modeli,P1,3,AC-09
+MEM-002,Memory,Semantik retrieval,P1,3,AC-09
+KB-001,Knowledge,Ingestion hattı,P1,3,AC-09
+KB-002,Knowledge,RAG + rerank,P1,3,AC-09
+WF-001,Workflow,Görsel builder,P1,3,-
+WF-002,Workflow,Multi-agent orchestration,P1,3,-
+WF-003,Workflow,Scheduled + event-driven,P1,3,-
+OBS-001,Observability,Trace explorer,P0,4,AC-08
+OBS-002,Observability,Dashboard metrikleri,P0,1,AC-08
+OBS-003,Observability,Alarm yönetimi,P1,4,-
+EV-001,Evaluation,Dataset + koşum,P1,4,AC-13
+EV-002,Evaluation,Injection/yetki testleri,P1,4,AC-06;AC-09
+GOV-001,Governance,RBAC + SSO/SAML,P0,4,AC-11
+GOV-002,Governance,Policy engine,P1,4,AC-06
+GOV-003,Governance,Human approval,P1,4,AC-07
+GOV-004,Governance,Audit log,P0,4,AC-08
+DEP-001,Deployment,Helm production profili,P1,5,AC-12
+DEP-002,Deployment,Air-gapped kurulum,P1,5,AC-14
+DEP-003,Deployment,Backup/DR,P1,5,AC-12
+DEP-004,Deployment,Load test + kapasite,P1,5,-

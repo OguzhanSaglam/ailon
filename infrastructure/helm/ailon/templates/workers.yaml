@@ -1,0 +1,47 @@
+{{- range $name, $w := .Values.workers }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}-worker
+  labels: {{- include "ailon.labels" $ | nindent 4 }}
+spec:
+  {{- if not $w.autoscaling.enabled }}
+  replicas: {{ $w.replicas }}
+  {{- end }}
+  selector: { matchLabels: { app: {{ $.Release.Name }}-{{ $name }}-worker } }
+  template:
+    metadata:
+      labels:
+        app: {{ $.Release.Name }}-{{ $name }}-worker
+        ailon/component: worker
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "9100" }
+    spec:
+      automountServiceAccountToken: false
+      imagePullSecrets: {{- toYaml $.Values.global.imagePullSecrets | nindent 8 }}
+      securityContext: {{- include "ailon.podSecurity" $ | nindent 8 }}
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: worker
+          image: {{ include "ailon.image" $ }}
+          command: ["python", "-m", "ailon.workers.main", "--kinds", {{ $w.kinds | quote }}, "--concurrency", {{ $w.concurrency | quote }}{{ if not $w.scheduler }}, "--no-scheduler"{{ end }}]
+          env: {{- include "ailon.env" $ | nindent 12 }}
+          ports: [{ containerPort: 9100, name: metrics }]
+          livenessProbe: { httpGet: { path: /metrics, port: metrics }, periodSeconds: 20, failureThreshold: 4 }
+          resources: {{- toYaml $w.resources | nindent 12 }}
+          securityContext: {{- include "ailon.containerSecurity" $ | nindent 12 }}
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+{{- if $w.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $.Release.Name }}-{{ $name }}-worker
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $.Release.Name }}-{{ $name }}-worker }
+  minReplicas: {{ $w.autoscaling.minReplicas }}
+  maxReplicas: {{ $w.autoscaling.maxReplicas }}
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: {{ $w.autoscaling.targetCPUUtilizationPercentage }} } } }]
+{{- end }}
+{{- end }}

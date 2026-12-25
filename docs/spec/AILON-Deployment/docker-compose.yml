@@ -1,0 +1,154 @@
+# AILON — Development / Pilot profil (tek node)
+# Kullanım: docker compose up -d
+# Production ve air-gapped kurulum için Helm chart'a bakın (helm/ailon).
+name: ailon
+
+x-common-env: &common-env
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: ailon
+      POSTGRES_USER: ailon
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ailon_dev_password}
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ailon -d ailon"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+    volumes: ["redisdata:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  nats:
+    image: nats:2-alpine
+    command: ["-js", "-m", "8222"]
+    ports: ["4222:4222", "8222:8222"]
+    volumes: ["natsdata:/data"]
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-ailon_admin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-ailon_dev_password}
+    ports: ["9000:9000", "9001:9001"]
+    volumes: ["miniodata:/data"]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: start-dev
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/ailon
+      KC_DB_USERNAME: ailon
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-ailon_dev_password}
+      KC_HOSTNAME_STRICT: "false"
+    ports: ["8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./monitoring/otel-collector-config.yaml:/etc/otelcol/config.yaml:ro
+    ports: ["4317:4317", "4318:4318"]
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports: ["9090:9090"]
+    volumes: ["promdata:/prometheus"]
+
+  grafana:
+    image: grafana/grafana:latest
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-ailon_dev_password}
+    ports: ["3001:3000"]
+    volumes: ["grafanadata:/var/lib/grafana"]
+    depends_on: [prometheus]
+
+  loki:
+    image: grafana/loki:latest
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    ports: ["3100:3100"]
+    volumes: ["lokidata:/var/lib/loki"]
+
+  tempo:
+    image: grafana/tempo:latest
+    command: ["-config.file=/etc/tempo.yaml"]
+    ports: ["3200:3200"]
+    volumes: ["tempodata:/var/tempo"]
+
+  # --- AILON uygulama servisleri (modüler FastAPI + ayrı worker'lar) ---
+  api:
+    build: ../services/api
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+asyncpg://ailon:${POSTGRES_PASSWORD:-ailon_dev_password}@postgres:5432/ailon
+      REDIS_URL: redis://redis:6379/0
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ailon-files
+      KEYCLOAK_URL: http://keycloak:8080
+    ports: ["8000:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      nats: { condition: service_started }
+
+  agent-worker:
+    build: ../services/agent-runtime
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+asyncpg://ailon:${POSTGRES_PASSWORD:-ailon_dev_password}@postgres:5432/ailon
+      REDIS_URL: redis://redis:6379/0
+      NATS_URL: nats://nats:4222
+    deploy:
+      replicas: 2
+
+  channel-worker:
+    build: ../services/channel-gateway
+    environment:
+      <<: *common-env
+      NATS_URL: nats://nats:4222
+      REDIS_URL: redis://redis:6379/0
+
+  document-worker:
+    build: ../services/knowledge
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql+asyncpg://ailon:${POSTGRES_PASSWORD:-ailon_dev_password}@postgres:5432/ailon
+      NATS_URL: nats://nats:4222
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ailon-files
+
+  web-console:
+    build: ../apps/web-console
+    environment:
+      NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1
+    ports: ["3000:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  redisdata:
+  natsdata:
+  miniodata:
+  promdata:
+  grafanadata:
+  lokidata:
+  tempodata:

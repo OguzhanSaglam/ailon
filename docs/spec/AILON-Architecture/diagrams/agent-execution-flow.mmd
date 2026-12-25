@@ -1,0 +1,21 @@
+flowchart TD
+    A["Incoming Message"] --> B["Channel Gateway<br/>ChannelMessage normalize"]
+    B --> C["Identity & Tenant Resolution"]
+    C --> D["Conversation Service"]
+    D --> E["Agent Resolver<br/>aktif sürüm"]
+    E --> F["Policy Evaluation"]
+    F --> G["Agent Runtime<br/>run_id oluştur"]
+    G --> H["Memory Retrieval"]
+    H --> I["Model Router"]
+    I --> J["LLM Inference"]
+    J --> K{"Tool Call?"}
+    K -->|"Yes"| L["Tool Gateway"]
+    L --> M["Permission Check<br/>allowlist + scope + approval"]
+    M --> N["Tool Execution"]
+    N --> G
+    K -->|"No"| O["Response Validation<br/>PII · format · policy"]
+    O --> P["Channel Adapter"]
+    P --> Q["User"]
+    G --> R["Trace & Metrics"]
+    N --> R
+    O --> R

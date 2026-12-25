@@ -1,0 +1,42 @@
+name: CI
+on: { push: { branches: [main] }, pull_request: {} }
+permissions: { contents: read }
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.1-pg16
+        env: { POSTGRES_USER: ailon, POSTGRES_PASSWORD: ailon_dev_password, POSTGRES_DB: postgres }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U ailon" --health-interval 5s --health-retries 10
+      redis: { image: "redis:7.4-alpine", ports: ["6379:6379"] }
+      nats: { image: "nats:2.10-alpine", ports: ["4222:4222"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: services/api/requirements.lock }
+      - run: sudo apt-get update && sudo apt-get install -y postgresql-client-16
+      - run: pip install -r services/api/requirements.lock pytest pytest-asyncio ruff pyyaml
+      - run: ruff check --config services/api/pyproject.toml services tests packages/python-sdk
+      - run: pytest
+        env: { TEST_NATS_URL: "nats://localhost:4222" }
+  console:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/web-console/package-lock.json }
+      - run: npm ci && npx next typegen && npx tsc --noEmit && npm run build
+        working-directory: apps/web-console
+      - run: npm ci && npm run build
+        working-directory: packages/typescript-sdk
+  images:
+    needs: [backend, console]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f services/api/Dockerfile -t ailon/api:ci . && docker build -f apps/web-console/Dockerfile -t ailon/web-console:ci .
+      - run: docker run --rm ailon/api:ci python -c "import ailon.main, ailon.workers.main"
+      - uses: azure/setup-helm@v4
+      - run: helm lint infrastructure/helm/ailon && helm template ailon infrastructure/helm/ailon > /dev/null

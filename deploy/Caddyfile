@@ -1,0 +1,35 @@
+{
+	admin off
+}
+
+# AILON_TLS boşsa Let's Encrypt; "tls internal" kendi CA'sı; "tls /certs/tls.crt /certs/tls.key" kurum sertifikası
+{$AILON_DOMAIN} {
+	{$AILON_TLS}
+	encode zstd gzip {
+		match {
+			header Content-Type text/html*
+			header Content-Type text/css*
+			header Content-Type *javascript*
+			header Content-Type application/json*
+			header Content-Type image/svg+xml*
+		}
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	request_body {
+		max_size 30MB
+	}
+	handle /api/* {
+		reverse_proxy {$API_UPSTREAM:api:8000} {
+			flush_interval -1
+		}
+	}
+	handle /auth/* {
+		reverse_proxy {$SSO_UPSTREAM:keycloak:8080}
+	}
+	handle {
+		reverse_proxy {$WEB_UPSTREAM:web:3000}
+	}
+}

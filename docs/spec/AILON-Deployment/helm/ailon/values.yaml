@@ -1,0 +1,79 @@
+# AILON Helm values — production / pilot / air-gapped profilleri
+global:
+  imageRegistry: ""          # air-gap'te iç mirror: registry.local/ailon
+  imageTag: ""               # belirtilmezse chart appVersion kullanılır
+  imagePullSecrets: []
+
+api:
+  replicaCount: 2
+  image:
+    repository: ailon/api
+    tag: ""
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  autoscaling: { enabled: true, minReplicas: 2, maxReplicas: 10, targetCPUUtilizationPercentage: 70 }
+
+agentWorker:
+  replicaCount: 3
+  image: { repository: ailon/agent-runtime }
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { cpu: "2", memory: 2Gi }
+  autoscaling: { enabled: true, minReplicas: 3, maxReplicas: 20, targetCPUUtilizationPercentage: 70 }
+
+channelWorker:
+  replicaCount: 2
+  image: { repository: ailon/channel-gateway }
+
+documentWorker:
+  replicaCount: 2
+  image: { repository: ailon/knowledge }
+
+webConsole:
+  replicaCount: 2
+  image: { repository: ailon/web-console }
+
+postgresql:
+  enabled: true              # false ise harici yönetilen PostgreSQL kullanılır
+  image: { repository: pgvector/pgvector, tag: "pg16" }
+  persistence: { enabled: true, size: 100Gi, storageClass: "" }
+  auth: { database: ailon, username: ailon, existingSecret: "" }
+  highAvailability: { enabled: true, replicas: 2 }   # Patroni/CloudNativePG önerilir
+
+redis:
+  enabled: true
+  persistence: { enabled: true, size: 10Gi }
+
+nats:
+  enabled: true
+  jetStream: { enabled: true, persistence: { size: 20Gi } }
+
+minio:
+  enabled: true
+  persistence: { enabled: true, size: 200Gi }
+  buckets: [ailon-files]
+
+keycloak:
+  enabled: true
+  persistence: { enabled: true, size: 20Gi }
+
+observability:
+  otelCollector: { enabled: true }
+  prometheus: { enabled: true, retention: 15d }
+  grafana: { enabled: true }
+  loki: { enabled: true }
+  tempo: { enabled: true }
+
+inference:
+  # AILON kendi inference motorunu yönetmez; model server'ları entegre eder ve izler.
+  vllm: { enabled: false, replicas: 1, gpu: 1, model: "" }
+  ollama: { enabled: false }
+
+security:
+  podSecurityStandards: restricted
+  networkPolicies: true
+  egress: { defaultDeny: true, allowDns: true }
+
+airgap:
+  enabled: false             # true: tüm image'lar iç mirror'dan, dış çağrı yok

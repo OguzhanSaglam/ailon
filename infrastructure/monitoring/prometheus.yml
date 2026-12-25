@@ -1,0 +1,9 @@
+global: { scrape_interval: 15s }
+scrape_configs:
+  - job_name: ailon-api
+    static_configs: [{ targets: ["api:8000"] }]
+  - job_name: ailon-workers
+    dns_sd_configs: [{ names: [agent-worker, channel-worker, document-worker], type: A, port: 9100 }]
+  # GPU: model sunucusunda NVIDIA DCGM Exporter çalışıyorsa adresini ekleyin
+  # - job_name: dcgm
+  #   static_configs: [{ targets: ["gpu-host:9400"] }]

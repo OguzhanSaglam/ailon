@@ -1,0 +1,25 @@
+erDiagram
+    ORGANIZATIONS ||--o{ PROJECTS : contains
+    ORGANIZATIONS ||--o{ USERS : has
+    PROJECTS ||--o{ AGENTS : contains
+    AGENTS ||--o{ AGENT_VERSIONS : versions
+    AGENT_VERSIONS ||--o{ DEPLOYMENTS : deployed_as
+    PROJECTS ||--o{ MODEL_PROVIDERS : configures
+    MODEL_PROVIDERS ||--o{ MODEL_CATALOG : offers
+    PROJECTS ||--o{ CHANNELS : connects
+    PROJECTS ||--o{ WORKFLOWS : contains
+    WORKFLOWS ||--o{ WORKFLOW_RUNS : executes
+    WORKFLOW_RUNS ||--o{ WORKFLOW_NODE_RUNS : contains
+    AGENTS ||--o{ AGENT_RUNS : executes
+    AGENT_RUNS ||--o{ TOOL_EXECUTIONS : invokes
+    PROJECTS ||--o{ CONVERSATIONS : owns
+    CONVERSATIONS ||--o{ MESSAGES : contains
+    PROJECTS ||--o{ KNOWLEDGE_BASES : owns
+    KNOWLEDGE_BASES ||--o{ DOCUMENTS : contains
+    DOCUMENTS ||--o{ DOCUMENT_CHUNKS : splits_into
+    AGENTS }o--o{ TOOLS : uses
+    AGENTS }o--o{ KNOWLEDGE_BASES : retrieves
+    PROJECTS ||--o{ MEMORY_RECORDS : stores
+    PROJECTS ||--o{ AUDIT_LOGS : records
+    PROJECTS ||--o{ APPROVALS : requires
+    AGENT_RUNS ||--o{ APPROVALS : may_request

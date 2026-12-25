@@ -1,0 +1,37 @@
+{
+  "realm": "ailon",
+  "enabled": true,
+  "sslRequired": "external",
+  "loginWithEmailAllowed": true,
+  "registrationAllowed": false,
+  "bruteForceProtected": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "tr",
+    "en"
+  ],
+  "defaultLocale": "tr",
+  "passwordPolicy": "length(12) and notUsername",
+  "otpPolicyType": "totp",
+  "clients": [
+    {
+      "clientId": "ailon-console",
+      "name": "AILON",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "https://${AILON_DOMAIN}/api/v1/auth/sso/callback"
+      ],
+      "webOrigins": [
+        "https://${AILON_DOMAIN}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      }
+    }
+  ]
+}
