@@ -15,12 +15,12 @@ Gerçek PostgreSQL 16 + pgvector, Redis 7 ve NATS 2.10 üzerinde, ayrı API ve w
 
 ## Henüz doğrulanmayanlar
 
-Geliştirme ortamında Docker Hub'a erişim ve gerçek bir model yoktu. İlk kurulumda bunları kontrol edin:
+İlk kurulumda bunları kontrol edin:
 
-- **Docker imajlarının derlenmesi ve Compose yığınının ayağa kalkması.** Compose dosyası sözdizimi olarak doğrulandı, aynı topoloji konteynersiz çalıştırıldı.
+- **Compose yığınının tamamı.** İmajlar CI'da derleniyor; aynı topoloji konteynersiz çalıştırıldı.
 - **Gerçek dil modeliyle davranış.** Bağlantı katmanı OpenAI sözleşmesini uygulayan test sunucusuyla sınandı. Yanıt kalitesi ve tool seçimi modele bağlıdır; Değerlendirme ekranında kendi test setinizle ölçün.
 - **Gerçek Telegram botu, Keycloak ve Vault.** Aynı protokolü konuşan test sunucularıyla sınandı.
-- **Helm chart.** Şablonlar işlendi ve YAML olarak doğrulandı; bir kümeye kurulmadı.
+- **Helm chart.** CI'da `helm lint` ve `helm template` geçiyor; bir kümeye kurulmadı.
 - **Grafana, Tempo ve Prometheus yapılandırması.** Çalıştırılmadı. AILON'un OTLP çıkışı sınandı.
 
 ## Yapılmayanlar

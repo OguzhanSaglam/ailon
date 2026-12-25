@@ -17,10 +17,10 @@ On real PostgreSQL 16 + pgvector, Redis 7 and NATS 2.10 with separate API and wo
 
 Check these on your first install:
 
-- **The full Compose stack.** The same topology was run without containers.
+- **The full Compose stack.** The images build in CI; the same topology was run without containers.
 - **Behavior with a real language model.** The connection layer was tested against a server that follows the OpenAI contract. Answer quality and tool choice depend on the model; measure them with your own test set on the Evaluations page.
 - **A real Telegram bot, Keycloak and Vault.** Tested against stand-in servers speaking the same protocols.
-- **The Helm chart.** Rendered and validated as YAML, not installed on a cluster.
+- **The Helm chart.** `helm lint` and `helm template` pass in CI; it has not been installed on a cluster.
 - **Grafana, Tempo and Prometheus configuration.** Not run. AILON's OTLP output was tested.
 
 ## Not built
