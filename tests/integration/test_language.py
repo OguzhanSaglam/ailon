@@ -26,6 +26,8 @@ def test_language_follows_request_then_organization(wa):
     g = w.agent("Dil", tools=["get_customer"], limits={"max_execution_seconds": 60, "max_tool_calls": 1})
     r = w.run(g["id"], "[[call yok_tool {}]]")
     assert "tanımlı değil" in r["output"]["content"] or "izinli değil" in r["output"]["content"], r
+    c("PATCH", "/organizations/current", json={"language": "en"})  # beklemeden: sonraki iş yeni dilde
+    assert "There is no tool named" in w.run(g["id"], "[[call yok_tool {}]]")["output"]["content"]
 
 
 def test_english_organization_gets_english_texts(wa):

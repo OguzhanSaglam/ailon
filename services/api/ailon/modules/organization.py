@@ -87,7 +87,6 @@ async def patch_organization(body: OrgPatch, p: Principal = Auth):
             await conn.execute("UPDATE organizations SET settings = settings || $2 WHERE id = $1", p.org_id, {"retention_days": body.retention_days})
         if body.language:
             await conn.execute("UPDATE organizations SET settings = settings || $2 WHERE id = $1", p.org_id, {"language": body.language})
-            i18n.forget_org(p.org_id)
         await p.audit(conn, "organization.updated", "organization", p.org_id, **body.model_dump(exclude_unset=True))
         return db.row(await conn.fetchrow("SELECT id, name, slug, settings FROM organizations"))
 

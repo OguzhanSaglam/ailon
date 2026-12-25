@@ -3,7 +3,6 @@
 Requests use Accept-Language; without one, and in workers, the organization's `language` setting applies, then DEFAULT_LANGUAGE.
 """
 import re
-import time
 from contextvars import ContextVar
 from uuid import UUID
 
@@ -13,7 +12,6 @@ from .messages_tr import TR
 
 LANGUAGES = ("en", "tr")
 _lang: ContextVar[str | None] = ContextVar("ailon_lang", default=None)
-_orgs: dict[str, tuple[str | None, float]] = {}
 
 
 def t(message: str, *args) -> str:
@@ -45,15 +43,6 @@ def from_header(value: str | None) -> str | None:
 
 
 async def use_org(org_id: UUID | str) -> None:
-    """Switches to the organization's language; cached for a minute."""
-    key = str(org_id)
-    hit = _orgs.get(key)
-    if not hit or hit[1] < time.monotonic():
-        async with db.tenant(org_id) as conn:
-            hit = (await conn.fetchval("SELECT settings->>'language' FROM organizations WHERE id = $1", org_id), time.monotonic() + 60)
-        _orgs[key] = hit
-    use(hit[0])
-
-
-def forget_org(org_id: UUID | str) -> None:
-    _orgs.pop(str(org_id), None)
+    """Switches to the organization's language. Not cached, so a change under Settings applies to the next job."""
+    async with db.tenant(org_id) as conn:
+        use(await conn.fetchval("SELECT settings->>'language' FROM organizations WHERE id = $1", org_id))
